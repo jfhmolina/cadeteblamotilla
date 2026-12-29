@@ -419,7 +419,7 @@
 
 
     // ===== PORTEROS, OCASIONES / PARADAS Y EXPORTACIÓN =====
-    const DORSALES_PORTERO = [1, 13]; // Jose Hdez y Javi Conde
+    const DORSALES_PORTERO = [1, 13];
 
     function esPorteroId(id) {
       const j = plantilla.find(x => x.id === id);
@@ -488,6 +488,7 @@
       const eventos = (p.eventos || []).slice().reverse().map(ev => {
         if (ev.tipo === 'CAMBIO') {
           if (ev.saleId && ev.entraId) { enCampo.delete(ev.saleId); enCampo.add(ev.entraId); }
+          else if (ev.entraId) enCampo.add(ev.entraId);
           else cambiosCompletos = false;
         }
         if (ev.tipo === 'TARJETA' && subtipoTarjeta(ev) === 'Roja' && ev.jugadorId) enCampo.delete(ev.jugadorId);
@@ -753,36 +754,13 @@
       }
     });
 
-    const plantillaInicial = [
-      { id: 1, dorsal: 1, nombre: "Jose Hdez" },
-      { id: 3, dorsal: 3, nombre: "Ivan" },
-      { id: 4, dorsal: 4, nombre: "Pablo L" },
-      { id: 5, dorsal: 5, nombre: "Jose Barbecho" },
-      { id: 6, dorsal: 6, nombre: "Roberto" },
-      { id: 7, dorsal: 7, nombre: "Marcos Adell" },
-      { id: 8, dorsal: 8, nombre: "Héctor" },
-      { id: 9, dorsal: 9, nombre: "Miguel" },
-      { id: 10, dorsal: 10, nombre: "Javi Bueno" },
-      { id: 12, dorsal: 12, nombre: "Samuel" },
-      { id: 13, dorsal: 13, nombre: "Javi Conde" },
-      { id: 14, dorsal: 14, nombre: "Dani" },
-      { id: 15, dorsal: 15, nombre: "Alejandro Lobato" },
-      { id: 16, dorsal: 16, nombre: "David Gualberto" },
-      { id: 17, dorsal: 17, nombre: "Luis" },
-      { id: 19, dorsal: 19, nombre: "Marcos Barrera" },
-      { id: 20, dorsal: 20, nombre: "Alvaro Brachi" },
-      { id: 21, dorsal: 21, nombre: "Marcos Dominguez" },
-      { id: 22, dorsal: 22, nombre: "Oscar" },
-      { id: 23, dorsal: 23, nombre: "Javier Perez" },
-      { id: 24, dorsal: 24, nombre: "Carlos Cousinou" },
-      { id: 28, dorsal: 28, nombre: "Andrés Murillo" },
-      { id: 30, dorsal: 30, nombre: "Jorge Ramos" }
-    ];
-
-    let plantilla = leerLocal('futbol_plantilla') || plantillaInicial;
+    // Los nombres NO van en este archivo (es público): la plantilla se lee de Firebase tras iniciar sesión
+    let plantilla = aArray(leerLocal('futbol_plantilla'));
+    let plantillaCargada = false; // evita sobrescribir la plantilla remota antes de haberla recibido
     let partidoActual = normalizarPartido(leerLocal('futbol_partido_activo') || crearEstadoPartido());
     let historialPartidos = (leerLocal('futbol_historial') || []).map(normalizarHistorial);
     let timerInterval = null;
+    let minutosInterval = null;
 
     function crearEstadoPartido() {
       return {
@@ -819,6 +797,11 @@
       renderizarHistorial();
       cargarSelectorJugadoresFicha();
       renderizarMetricasEquipoGlobal();
+      if (minutosVisible()) renderizarMinutos();
+    }
+
+    function minutosVisible() {
+      return !document.getElementById('sec-minutos').classList.contains('hidden');
     }
 
     function iniciarListeners() {
@@ -852,6 +835,8 @@
         const v = snap.val();
         comprobarSemilla('plantilla', v);
         if (v) plantilla = aArray(v);
+        plantillaCargada = true;
+        if (partidoActual.convocados.length === 0) partidoActual.convocados = idsActivos();
         renderTodo();
       }, errorListener);
 
@@ -882,6 +867,7 @@
       refsListeners.forEach(r => r.off('value'));
       refsListeners = [];
       listenersActivos = false;
+      plantillaCargada = false;
       detenerTimerLoop();
     }
 
@@ -932,6 +918,18 @@
       return !!(p.iniciado || p.corriendo || num(p.segundos) > 0 || (p.eventos && p.eventos.length > 0));
     }
 
+    // El 11 se puede marcar mientras no haya habido nadie en el campo, aunque el reloj ya corra
+    function alineacionBloqueada() {
+      return partidoIniciado() && (partidoActual.enCampo.length > 0 || partidoActual.titulares.length > 0);
+    }
+
+    // ¿Puede entrar alguien sin que salga otro? (se empezó con menos de 11). Los expulsados en el campo no se reponen.
+    function hayHuecoEnCampo() {
+      const expulsadosEnCampo = partidoActual.eventos.filter(e =>
+        e.tipo === 'TARJETA' && subtipoTarjeta(e) === 'Roja' && e.estabaEnCampo !== false).length;
+      return partidoActual.enCampo.length < 11 - expulsadosEnCampo;
+    }
+
     function actualizarBotonTimer() {
       const btn = document.getElementById('btnTimer');
       if (!btn) return;
@@ -947,6 +945,10 @@
     function toggleTimer() {
       if (soloLectura) return;
       if (!partidoActual.corriendo) {
+        if (partidoActual.enCampo.length === 0) {
+          alert('No hay nadie en el campo. Marca antes los titulares en «Configurar Convocatoria y Datos».');
+          return;
+        }
         partidoActual.corriendo = true;
         partidoActual.inicioTs = Date.now();
         partidoActual.iniciado = true;
@@ -967,6 +969,7 @@
     function iniciarTimerLoop() {
       if (timerInterval) return;
       timerInterval = setInterval(actualizarRelojUI, 500);
+      minutosInterval = setInterval(() => { if (minutosVisible()) renderizarMinutosActual(); }, 5000);
       pedirWakeLock();
       actualizarRelojUI();
     }
@@ -974,7 +977,9 @@
     function detenerTimerLoop() {
       if (timerInterval) {
         clearInterval(timerInterval);
+        clearInterval(minutosInterval);
         timerInterval = null;
+        minutosInterval = null;
       }
       soltarWakeLock();
     }
@@ -1075,6 +1080,22 @@
       });
     }
 
+    // Corrige el tiempo acumulado de un jugador. Llamar después de consolidarMinutos().
+    function ajustarSegundosJugador(id, delta) {
+      const p = partidoActual;
+      const base = (p.segJugadores[id] !== null && p.segJugadores[id] !== undefined)
+        ? num(p.segJugadores[id])
+        : num(p.tiemposJugadores[id]) * 60;
+      p.segJugadores[id] = Math.max(0, base + delta);
+      p.tiemposJugadores[id] = Math.round(p.segJugadores[id] / 60);
+    }
+
+    // Segundos jugados desde un suceso (los antiguos no guardan el segundo: se aproxima con su minuto)
+    function segundosDesdeEvento(ev) {
+      const seg = (ev.seg === null || ev.seg === undefined) ? num(ev.minuto) * 60 : num(ev.seg);
+      return Math.max(0, segundosActuales() - seg);
+    }
+
     const CAMPOS_MINUTOS = ['segJugadores', 'tiemposJugadores', 'ultimoCorteSeg'];
 
     // ===== GUARDADO: solo los campos que cambian + eventos de forma atómica =====
@@ -1127,7 +1148,7 @@
         ? [...partidoActual.convocados]
         : idsActivos();
       borradorTit = [...partidoActual.titulares];
-      const iniciado = partidoIniciado();
+      const bloqueada = alineacionBloqueada();
 
       let cont = document.getElementById('selectorConvocatoria');
       cont.innerHTML = '';
@@ -1135,7 +1156,7 @@
       plantilla.filter(j => j.activo !== false).forEach(j => {
         let esConvocado = borradorConv.includes(j.id);
         let esTitular = borradorTit.includes(j.id);
-        let titDisabled = !esConvocado || iniciado;
+        let titDisabled = !esConvocado || bloqueada;
 
         let div = document.createElement('div');
         div.className = 'flex items-center justify-between p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs';
@@ -1163,7 +1184,7 @@
       if(checkbox.checked) {
         if(!borradorConv.includes(id)) borradorConv.push(id);
         let chk = document.getElementById(`chkTit_${id}`);
-        chk.disabled = partidoIniciado();
+        chk.disabled = alineacionBloqueada();
         if (!chk.disabled) chk.parentElement.classList.remove('opacity-40');
       } else {
         if (partidoIniciado() && partidoActual.enCampo.includes(id)) {
@@ -1202,6 +1223,7 @@
     function guardarConfiguracionPartido() {
       if (soloLectura) return;
       const iniciado = partidoIniciado();
+      const bloqueada = alineacionBloqueada();
       partidoActual.rival = document.getElementById('cfgRival').value.trim() || 'Rival';
       partidoActual.fecha = document.getElementById('cfgFecha').value;
       partidoActual.condicion = document.getElementById('cfgCondicion').value;
@@ -1209,12 +1231,12 @@
 
       const campos = ['rival', 'fecha', 'condicion', 'convocados'];
 
-      if (!iniciado) {
-        // Solo antes del pitido inicial se fija quién sale en el campo
-        partidoActual.titulares = [...borradorTit];
-        partidoActual.enCampo = [...borradorTit];
-        partidoActual.expulsados = [];
-        partidoActual.ultimoCorteSeg = num(partidoActual.segundos);
+      if (!bloqueada) {
+        // Los titulares juegan desde el segundo 0, también si se marcan con el reloj ya en marcha
+        if (!iniciado) partidoActual.expulsados = [];
+        partidoActual.titulares = borradorTit.filter(id => !partidoActual.expulsados.includes(id));
+        partidoActual.enCampo = [...partidoActual.titulares];
+        partidoActual.ultimoCorteSeg = 0;
         campos.push('titulares', 'enCampo', 'expulsados', 'ultimoCorteSeg');
       }
 
@@ -1300,6 +1322,9 @@
       let banquillo = partidoActual.convocados.filter(id => !partidoActual.enCampo.includes(id) && !partidoActual.expulsados.includes(id));
 
       llenarSelectJugadores('selSale', disponiblesEnCampo);
+      if (hayHuecoEnCampo()) {
+        document.getElementById('selSale').innerHTML += '<option value="nadie">-- Nadie (completa el equipo) --</option>';
+      }
       llenarSelectJugadores('selEntra', banquillo);
       document.getElementById('modalSustitucion').classList.remove('hidden');
     }
@@ -1309,6 +1334,11 @@
       let min = minutoActual();
       let saleId = parseInt(document.getElementById('selSale').value);
       let entraId = parseInt(document.getElementById('selEntra').value);
+
+      if (document.getElementById('selSale').value === 'nadie' && entraId) {
+        confirmarEntradaSinRelevo(entraId);
+        return;
+      }
 
       if(!saleId || !entraId) {
         alert("Selecciona ambos jugadores para realizar el cambio.");
@@ -1332,6 +1362,7 @@
         tipo: 'CAMBIO',
         minuto: min,
         periodo: partidoActual.periodo,
+        seg: partidoActual.ultimoCorteSeg,
         saleId: saleId,
         entraId: entraId,
         texto: `<b>Sustitución:</b> Entra #${esc(entra.dorsal)} ${esc(entra.nombre)} 🟢 / Sale #${esc(sale.dorsal)} ${esc(sale.nombre)} 🔴`
@@ -1339,6 +1370,30 @@
 
       cerrarModal('modalSustitucion');
       anadirEvento(evento, ['enCampo', 'posCampo'].concat(CAMPOS_MINUTOS));
+      renderizarPartidoActual();
+    }
+
+    // Entra un jugador sin que salga nadie (el equipo empezó con menos de 11)
+    function confirmarEntradaSinRelevo(entraId) {
+      const entra = plantilla.find(j => j.id === entraId);
+      if (!entra || partidoActual.enCampo.includes(entraId) || !hayHuecoEnCampo()) {
+        alert("Ese jugador no puede entrar sin que salga otro.");
+        return;
+      }
+      const min = minutoActual();
+      campoFijarPosiciones();
+      consolidarMinutos();
+      partidoActual.enCampo.push(entraId);
+      cerrarModal('modalSustitucion');
+      anadirEvento({
+        id: Date.now(),
+        tipo: 'CAMBIO',
+        minuto: min,
+        periodo: partidoActual.periodo,
+        seg: partidoActual.ultimoCorteSeg,
+        entraId: entraId,
+        texto: `<b>Se incorpora:</b> #${esc(entra.dorsal)} ${esc(entra.nombre)} 🟢`
+      }, ['enCampo', 'posCampo'].concat(CAMPOS_MINUTOS));
       renderizarPartidoActual();
     }
 
@@ -1406,6 +1461,7 @@
       let extra = [];
       if (expulsion) {
         consolidarMinutos();
+        evento.seg = partidoActual.ultimoCorteSeg;
         partidoActual.enCampo = partidoActual.enCampo.filter(id => id !== jugId);
         if(!partidoActual.expulsados.includes(jugId)) partidoActual.expulsados.push(jugId);
         extra = ['enCampo', 'expulsados'].concat(CAMPOS_MINUTOS);
@@ -1736,6 +1792,20 @@
       if (soloLectura) return;
       const ev = partidoActual.eventos.find(e => e.id === id);
       if (!ev) return;
+
+      // Un cambio solo se puede deshacer si sus jugadores no han vuelto a entrar, salir o ser expulsados después
+      if (ev.tipo === 'CAMBIO' && ev.entraId) {
+        const ids = [ev.saleId, ev.entraId].filter(Boolean);
+        const posterior = partidoActual.eventos.slice(0, partidoActual.eventos.indexOf(ev)).some(e =>
+          (e.tipo === 'CAMBIO' && (ids.includes(e.saleId) || ids.includes(e.entraId))) ||
+          (e.tipo === 'TARJETA' && subtipoTarjeta(e) === 'Roja' && ids.includes(e.jugadorId)));
+        if (posterior) {
+          alert('No se puede borrar: hay un cambio o una expulsión posterior de estos jugadores. Borra antes ese suceso.');
+          return;
+        }
+      }
+      if (!confirm(`¿Borrar este suceso?\n\n[${ev.minuto}'] ${textoPlano(ev.texto)}`)) return;
+
       partidoActual.eventos = partidoActual.eventos.filter(e => e.id !== id);
       let campos = [];
 
@@ -1747,6 +1817,7 @@
           partidoActual.expulsados = partidoActual.expulsados.filter(x => x !== ev.jugadorId);
           if (ev.estabaEnCampo !== false && !partidoActual.enCampo.includes(ev.jugadorId)) {
             partidoActual.enCampo.push(ev.jugadorId);
+            ajustarSegundosJugador(ev.jugadorId, segundosDesdeEvento(ev));
           }
           campos = campos.concat(['enCampo', 'expulsados'], CAMPOS_MINUTOS);
         }
@@ -1759,8 +1830,18 @@
           consolidarMinutos();
           partidoActual.enCampo = partidoActual.enCampo.filter(x => x !== ev.entraId);
           partidoActual.enCampo.push(ev.saleId);
+          // Como si el cambio no hubiera existido: el tiempo desde entonces es del que no debió salir
+          const jugado = segundosDesdeEvento(ev);
+          ajustarSegundosJugador(ev.entraId, -jugado);
+          ajustarSegundosJugador(ev.saleId, jugado);
           campos = campos.concat(['enCampo', 'posCampo'], CAMPOS_MINUTOS);
         }
+      } else if (ev.tipo === 'CAMBIO' && ev.entraId && partidoActual.enCampo.includes(ev.entraId)) {
+        // Incorporación sin relevo
+        consolidarMinutos();
+        partidoActual.enCampo = partidoActual.enCampo.filter(x => x !== ev.entraId);
+        ajustarSegundosJugador(ev.entraId, -segundosDesdeEvento(ev));
+        campos = campos.concat(['enCampo'], CAMPOS_MINUTOS);
       }
 
       recalcularMarcador(partidoActual);
@@ -1770,6 +1851,11 @@
     }
 
     function renderizarMinutos() {
+      renderizarMinutosActual();
+      renderizarMinutosHistorial();
+    }
+
+    function renderizarMinutosActual() {
       let filtro = (document.getElementById('filtroJugadorMinutos').value || '').toLowerCase();
       let contActual = document.getElementById('listaMinutosJugadores');
       contActual.innerHTML = '';
@@ -1813,7 +1899,10 @@
           contActual.appendChild(div);
         });
       }
+    }
 
+    function renderizarMinutosHistorial() {
+      let filtro = (document.getElementById('filtroJugadorMinutos').value || '').toLowerCase();
       let contHistorial = document.getElementById('listaHistorialMinutos');
       contHistorial.innerHTML = '';
 
@@ -2094,10 +2183,27 @@
         div.innerHTML = `<div><span class="font-extrabold text-emerald-400">#${esc(j.dorsal)}</span> - <span class="font-semibold text-slate-200">${esc(j.nombre)}</span></div>${soloLectura ? '' : `<button onclick="borrarJugador(${Number(j.id)})" class="text-slate-500 hover:text-rose-400 text-xs transition">Eliminar</button>`}`;
         cont.appendChild(div);
       });
+
+      const bajas = plantilla.filter(j => j.activo === false);
+      if (soloLectura || bajas.length === 0) return;
+      const titulo = document.createElement('h3');
+      titulo.className = 'text-[11px] font-extrabold text-slate-400 uppercase tracking-wider pt-3';
+      titulo.innerText = 'Bajas';
+      cont.appendChild(titulo);
+      bajas.forEach(j => {
+        const div = document.createElement('div');
+        div.className = 'flex justify-between items-center bg-slate-900/50 p-3 rounded-2xl border border-slate-800 text-xs';
+        div.innerHTML = `<span class="text-slate-500">#${esc(j.dorsal)} - ${esc(j.nombre)}</span><button onclick="recuperarJugador(${Number(j.id)})" class="text-emerald-400 font-bold text-xs">Recuperar</button>`;
+        cont.appendChild(div);
+      });
     }
 
     function agregarJugadorManual() {
       if (soloLectura) return;
+      if (!plantillaCargada) {
+        alert('La plantilla todavía no se ha cargado. Comprueba la conexión e inténtalo de nuevo.');
+        return;
+      }
       let nom = prompt("Nombre del nuevo jugador:");
       if(!nom) return;
       nom = nom.trim();
@@ -2117,7 +2223,23 @@
     function borrarJugador(id) {
       if (soloLectura) return;
       const jug = plantilla.find(j => j.id === id);
-      if (jug) jug.activo = false; // baja lógica: el historial sigue mostrando su nombre
+      if (!jug) return;
+      if (!confirm(`¿Dar de baja a #${jug.dorsal} ${jug.nombre}? Sus estadísticas se conservan y podrás recuperarlo desde la plantilla.`)) return;
+      jug.activo = false; // baja lógica: el historial sigue mostrando su nombre
+      guardarPlantilla();
+      renderizarPlantilla();
+      cargarSelectorJugadoresFicha();
+    }
+
+    function recuperarJugador(id) {
+      if (soloLectura) return;
+      const jug = plantilla.find(j => j.id === id);
+      if (!jug) return;
+      if (jug.dorsal > 0 && plantilla.some(x => x.id !== id && x.activo !== false && x.dorsal === jug.dorsal)) {
+        alert(`No se puede recuperar a ${jug.nombre}: el dorsal ${jug.dorsal} ya lo lleva otro jugador.`);
+        return;
+      }
+      jug.activo = true;
       guardarPlantilla();
       renderizarPlantilla();
       cargarSelectorJugadoresFicha();
