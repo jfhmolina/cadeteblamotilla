@@ -12,6 +12,15 @@ function quienJugo(p) {
   return [...ids].map(jid);
 }
 
+// "La Motilla B 2 - 1 Rival", con el equipo local primero
+function tituloResultado(p) {
+  const rival = p.rival || "Rival", favor = p.golesFavor || 0, contra = p.golesRival || 0;
+  return p.condicion === "Visitante" ? `${rival} ${contra} - ${favor} La Motilla B` : `La Motilla B ${favor} - ${contra} ${rival}`;
+}
+
+// "2026-10-03" -> "03/10"
+const diaMes = f => String(f || "").split("-").slice(1, 3).reverse().join("/");
+
 // Solo nombre y dorsal: es lo único de la plantilla que ven los jugadores
 function plantillaVestuario(plantilla) {
   const res = {};
@@ -32,7 +41,7 @@ async function abrirVotacion(db, partido, plantilla) {
   await db.ref("vestuario").update({
     plantilla: plantillaVestuario(plantilla),
     ["partidos/" + mid]: {
-      rival: partido.rival || "Rival", fecha: partido.fecha, estado: "votacion", histId: partido.id,
+      rival: partido.rival || "Rival", titulo: tituloResultado(partido), fecha: partido.fecha, estado: "votacion", histId: partido.id,
       abierta: ahora, cierra: ahora + HORAS_VOTACION * 3600000,
       jugaron: Object.fromEntries(jugaron.map(i => [i, true]))
     }
