@@ -163,6 +163,15 @@ async function pintar(){
   const miembros = mister ? await leer("vestuario/miembros") || {} : {};
   const leerPartidos = async () => Object.entries(await leer("vestuario/partidos") || {}).sort((a, b) => b[0].localeCompare(a[0]));
   let partidos = await leerPartidos();
+  if (mister && partidos.some(([, p]) => p.histId && !p.titulo)) {
+    // Votaciones abiertas antes de que se guardara el resultado
+    const historial = valores(await leer("historialPartidos"));
+    for (const [mid, p] of partidos) {
+      const h = !p.titulo && historial.find(x => x.id === p.histId);
+      if (h) await guardar(`vestuario/partidos/${mid}/titulo`, tituloResultado(h));
+    }
+    partidos = await leerPartidos();
+  }
   if (mister && partidos.some(([, p]) => vencida(p))) {
     for (const [mid, p] of partidos) if (vencida(p)) await cerrar(mid, p, pl, miembros);
     partidos = await leerPartidos();
@@ -176,11 +185,11 @@ async function pintar(){
   await marcador(equipo, mister);
   partidos.filter(x => x[1].estado === "cerrado").slice(0, 3).forEach(([, p]) => {
     const hay = Object.keys(CATS).filter(c => p.destacados?.[c] && p.destacados[c] !== "—");
-    const d = card(`Destacados · ${p.rival} (${p.fecha})`, hay.length
+    const d = card(`Destacados · ${p.titulo || p.rival} (${diaMes(p.fecha)})`, hay.length
       ? hay.map(c => `<div class="row"><span>${CATS[c][0]}</span><b>${esc(p.destacados[c])}</b></div>`).join("") +
         (mister ? '<button class="sec">📲 Copiar para WhatsApp</button>' : "")
       : "<small>No hubo votos suficientes en este partido.</small>");
-    on(d, "button", () => copiar(`🏆 *DESTACADOS*\n🆚 ${p.rival} (${p.fecha})\n\n` +
+    on(d, "button", () => copiar(`🏆 *DESTACADOS*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\n` +
       hay.map(c => `${CATS[c][0]}: *${p.destacados[c]}*`).join("\n") + "\n\n¡Enhorabuena, equipo! 👏"));
   });
   pie(mister);
@@ -208,17 +217,17 @@ async function panelMister(pl, equipo, miembros, partidos){
     pendientes.map(([u, m]) => `<div class="row" data-u="${esc(u)}"><span>${esc(m.nombre)}</span>
       <select>${opciones(Object.keys(pl))(pl)}</select><button class="ok">✓</button><button class="no sec">✕</button></div>`).join("") +
     (sinVotar.length ? `<label for="elegido">Partido para votar</label><select id="elegido">${sinVotar.map(h =>
-      `<option value="${esc(h.id)}">${esc(h.rival)} (${esc(h.fecha)})</option>`).join("")}</select>
+      `<option value="${esc(h.id)}">${esc(diaMes(h.fecha))} · ${esc(tituloResultado(h))}</option>`).join("")}</select>
       <button id="abrir">Abrir votación 24 horas</button>`
       : `<p><small>No hay partidos pendientes de votar. Al finalizar un partido en Ayudante Míster, su votación se abre sola.</small></p>`) +
-    (hay ? `<button id="nuevo">Abrir onces: ${esc(actual.rival)} (${esc(actual.fecha)})</button>`
+    (hay ? `<button id="nuevo">Abrir onces: ${esc(actual.rival)} (${esc(diaMes(actual.fecha))})</button>`
          : `<small>Para que elijan su once antes del partido, configúralo en Ayudante Míster (rival y fecha).</small>`) +
     `<button class="sec" id="rk">${equipo.ranking ? "Ocultar" : "Mostrar"} ranking a los jugadores</button>` +
     (aprobados.length ? `<details><summary>Jugadores con acceso (${aprobados.length})</summary>` + aprobados.map(([u, m]) =>
       `<div class="row" data-u="${esc(u)}"><span>${esc(pl[m.jugadorId]?.nombre || "?")} <small>(${esc(m.nombre)})</small></span><button class="quitar sec">Quitar</button></div>`).join("") + "</details>" : ""));
   on(d, "#abrir", async () => {
     const h = sinVotar.find(x => String(x.id) === $("#elegido").value);
-    if (!h || !confirm(`¿Abrir ahora la votación de ${h.rival} (${h.fecha})? Durará 24 horas.`)) return;
+    if (!h || !confirm(`¿Abrir ahora la votación de ${tituloResultado(h)} (${diaMes(h.fecha)})? Durará 24 horas.`)) return;
     await abrirVotacion(db, h, await leer("plantilla")); await pintar();
   });
   on(d, ".quitar", async b => {
@@ -239,7 +248,7 @@ async function panelMister(pl, equipo, miembros, partidos){
 }
 
 async function partidoMister(mid, p, pl, miembros){
-  const titulo = `${p.rival} · ${p.fecha}`;
+  const titulo = `${p.titulo || p.rival} · ${diaMes(p.fecha)}`;
   if (p.estado === "previo") {
     const d = card(titulo, `<small>Los jugadores eligen su once. La votación se abre sola al finalizar el partido en Ayudante Míster.</small>
       <button class="sec borrar">Borrar partido</button>`);
@@ -254,7 +263,7 @@ async function partidoMister(mid, p, pl, miembros){
       (faltan.length ? `<p><small>Faltan: ${nombres(faltan)}</small></p>` : "") +
       (sinCuenta.length ? `<p><small>Sin cuenta aprobada: ${nombres(sinCuenta)}</small></p>` : "") +
       `<button class="avisar">📲 Copiar aviso para WhatsApp</button><button class="cerrar sec">Cerrar ya y publicar</button><button class="cancelar sec">Cancelar votación</button>`);
-    on(d, ".avisar", () => copiar(`🗳 *VOTACIÓN DEL VESTUARIO*\n🆚 ${p.rival} (${p.fecha})\n\nSi has jugado, vota al MVP y a los destacados. Tienes hasta el ${cuando(p.cierra)}.\n${location.href.split(/[?#]/)[0]}`));
+    on(d, ".avisar", () => copiar(`🗳 *VOTACIÓN DEL VESTUARIO*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\nSi has jugado, vota al MVP y a los destacados. Tienes hasta el ${cuando(p.cierra)}.\n${location.href.split(/[?#]/)[0]}`));
     on(d, ".cancelar", async () => {
       if (!confirm("¿Cancelar la votación? Se borrarán los votos de este partido.")) return;
       await db.ref("vestuario").update({["partidos/" + mid]: null, ["votos/" + mid]: null, ["onces/" + mid]: null}); await pintar();
@@ -267,7 +276,7 @@ async function partidoMister(mid, p, pl, miembros){
 }
 
 async function partidoJugador(mid, p, pl, yo){
-  const titulo = `${p.rival} · ${p.fecha}`;
+  const titulo = `${p.titulo || p.rival} · ${diaMes(p.fecha)}`;
   const otros = Object.keys(pl).filter(i => i !== yo.jugadorId);
   if (p.estado === "previo") {
     const mio = await leer(`vestuario/onces/${mid}/${uid}`) || {};
