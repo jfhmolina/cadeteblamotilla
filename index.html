@@ -9,6 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="vestuario-comun.js"></script>
   <style>
     body { 
       -webkit-tap-highlight-color: transparent; 
@@ -264,6 +265,10 @@
           <span class="text-lg">📋</span>
           <span>Historial</span>
         </button>
+        <a href="vestuario.html" class="flex-1 py-1.5 flex flex-col items-center gap-1 text-slate-400 hover:text-slate-200 transition">
+          <span class="text-lg">👕</span>
+          <span>Vestuario</span>
+        </a>
       </div>
     </nav>
   </div>
@@ -823,6 +828,11 @@
       }
       function errorListener(err) {
         console.error('Error de lectura en Firebase:', err);
+        // Un jugador no puede leer los datos del equipo: su sitio es el vestuario
+        if (err && /permission.?denied/i.test(String(err.code || err.message))) {
+          location.replace('vestuario.html');
+          return;
+        }
         listenersActivos = false;
       }
 
@@ -873,7 +883,7 @@
 
     function sincronizarTodoFirebase() {
       if (soloLectura) return;
-      db.ref().set({
+      db.ref().update({
         plantilla: JSON.parse(JSON.stringify(plantilla)),
         partidoActual: JSON.parse(JSON.stringify(partidoActual)),
         historialPartidos: JSON.parse(JSON.stringify(historialPartidos))
@@ -2247,7 +2257,7 @@
 
     function finalizarPartido() {
       if (soloLectura) return;
-      if(!confirm("¿Deseas dar por finalizado este partido y guardarlo en el historial?")) return;
+      if(!confirm("¿Deseas dar por finalizado este partido y guardarlo en el historial?\n\nSe abrirá la votación del vestuario durante 24 horas.")) return;
       consolidarMinutos();
       if (partidoActual.corriendo) {
         partidoActual.segundos = segundosActuales();
@@ -2265,6 +2275,13 @@
         if (!arr.some(e => e && e.id === entrada.id)) arr.unshift(entrada);
         return arr;
       }).catch(errorEscritura);
+
+      abrirVotacion(db, entrada, plantilla)
+        .then(abierta => { if (!abierta) alert('No se ha abierto la votación: el partido no tiene jugadores suficientes.'); })
+        .catch(err => {
+          console.error('Error al abrir la votación:', err);
+          alert('El partido se ha guardado, pero no se ha podido abrir la votación. Ábrela desde el Vestuario.');
+        });
 
       partidoActual = crearEstadoPartido();
       guardarPartidoCompleto();
