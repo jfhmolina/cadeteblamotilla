@@ -134,7 +134,7 @@ async function cerrar(mid, partido, pl, miembros){
     const porPartido = {...(s.porPartido || {}), [mid]: r};
     cambios["puntos/" + u] = {nombre: pl[miembros[u].jugadorId]?.nombre || miembros[u].nombre,
       porPartido, total: Object.values(porPartido).reduce((a, x) => a + x.total, 0)};
-    // El ranking va aparte para que nadie pueda ver los votos que recibe otro
+    // El ranking va aparte para que los jugadores no puedan ver los votos recibidos
     cambios["ranking/" + u] = {nombre: cambios["puntos/" + u].nombre, total: cambios["puntos/" + u].total};
   }
   const top = {};
@@ -297,9 +297,9 @@ async function partidoJugador(mid, p, pl, yo){
 
 async function marcador(equipo, mister){
   if (!mister) {
-    const s = await leer("vestuario/puntos/" + uid);
-    if (s) card(`Tus puntos: ${s.total}`, Object.entries(CATS).map(([c, n]) =>
-      `<div class="row"><span>${n[0]}</span><b>${Object.values(s.porPartido).reduce((a, x) => a + (x.rec?.[c] || 0), 0)}</b></div>`).join(""));
+    // Solo el total: los votos recibidos (vestuario/puntos) no los puede leer ningún jugador
+    const s = await leer("vestuario/ranking/" + uid);
+    if (s) card(`Tus puntos: ${s.total}`, "<small>Sumas por jugar, por los reconocimientos de tus compañeros y por tu once.</small>");
   }
   if (mister || equipo.ranking) {
     const todos = Object.values(await leer("vestuario/ranking") || {}).sort((a, b) => b.total - a.total);

@@ -25,9 +25,7 @@
         ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true"
       },
       "ranking": {
-        ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && root.child('vestuario/equipo/ranking').val() === true"
-      },
-      "puntos": {
+        ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && root.child('vestuario/equipo/ranking').val() === true",
         "$uid": {
           ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid"
         }
