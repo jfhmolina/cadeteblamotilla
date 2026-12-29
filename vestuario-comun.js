@@ -1,5 +1,5 @@
 // Funciones que comparten index.html y vestuario.html
-const HORAS_VOTACION = 24;
+const HORAS_VOTACION = 48;
 
 // Clave de un jugador dentro de "vestuario" (con letra delante para que Firebase no lo convierta en lista)
 const jid = id => "j" + id;

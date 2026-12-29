@@ -2272,7 +2272,7 @@
 
     function finalizarPartido() {
       if (soloLectura) return;
-      if(!confirm("¿Deseas dar por finalizado este partido y guardarlo en el historial?\n\nSe abrirá la votación del vestuario durante 24 horas.")) return;
+      if(!confirm(`¿Deseas dar por finalizado este partido y guardarlo en el historial?\n\nSe abrirá la votación del vestuario durante ${HORAS_VOTACION} horas.`)) return;
       consolidarMinutos();
       if (partidoActual.corriendo) {
         partidoActual.segundos = segundosActuales();
