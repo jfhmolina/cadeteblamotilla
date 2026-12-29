@@ -265,7 +265,9 @@ async function panelMister(pl, equipo, miembros, partidos){
     if (Object.values(miembros).some(m => m.aprobado && m.jugadorId === jugadorId)) return msg("Ese jugador ya tiene cuenta aprobada.");
     await db.ref("vestuario/miembros/" + fila.dataset.u).update({aprobado: true, jugadorId}); await pintar();
   });
-  on(d, ".no", async b => { await db.ref("vestuario/miembros/" + b.closest(".row").dataset.u).remove(); await pintar(); });
+  on(d, ".no", async b => {
+    if (!confirm(`¿Seguro que quieres rechazar y borrar la solicitud de ${miembros[b.closest(".row").dataset.u].nombre}?`)) return;
+    await db.ref("vestuario/miembros/" + b.closest(".row").dataset.u).remove(); await pintar(); });
   on(d, "#nuevo", async () => {
     await guardar("vestuario/partidos/" + actual.fecha, {rival: actual.rival, fecha: actual.fecha, estado: "previo"}); await pintar();
   });
@@ -277,7 +279,10 @@ async function partidoMister(mid, p, pl, miembros){
   if (p.estado === "previo") {
     const d = card(titulo, `<small>Los jugadores eligen su once. La votación se abre sola al finalizar el partido en Ayudante Míster.</small>
       <button class="sec borrar">Borrar partido</button>`);
-    on(d, ".borrar", async () => { await db.ref("vestuario/partidos/" + mid).remove(); await pintar(); });
+    on(d, ".borrar", async () => {
+      if (!confirm(`¿Seguro que quieres borrar ${titulo} del Vestuario? Se borran también los onces elegidos.`)) return;
+      await db.ref("vestuario").update({["partidos/" + mid]: null, ["onces/" + mid]: null}); await pintar();
+    });
   } else {
     const votos = await leer("vestuario/votos/" + mid) || {}, n = Object.keys(votos).length;
     const cuenta = j => Object.keys(miembros).find(u => miembros[u].aprobado && miembros[u].jugadorId === j);
@@ -295,6 +300,7 @@ async function partidoMister(mid, p, pl, miembros){
     });
     on(d, ".cerrar", async () => {
       if (n < MIN_VOTOS) return msg(`Hacen falta al menos ${MIN_VOTOS} votos para proteger el anonimato.`);
+      if (!confirm("¿Cerrar ya la votación y publicar los destacados? Nadie más podrá votar.")) return;
       await cerrar(mid, p, pl, miembros); await pintar();
     });
   }

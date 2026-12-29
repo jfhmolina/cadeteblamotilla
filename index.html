@@ -2354,7 +2354,9 @@
 
     function eliminarPartidoHistorial(idPartido) {
       if (soloLectura) return;
-      if(!confirm("¿Estás seguro de que quieres borrar este partido?")) return;
+      const partido = historialPartidos.find(p => p.id === idPartido);
+      if (!partido) return;
+      if(!confirm(`¿Seguro que quieres borrar este partido?\n\n${tituloResultado(partido)} (${partido.fecha})\n\nSe perderán sus minutos, goles y tarjetas. No se puede deshacer.`)) return;
       historialPartidos = historialPartidos.filter(p => p.id !== idPartido);
       try { localStorage.setItem('futbol_historial', JSON.stringify(historialPartidos)); } catch (e) {}
       db.ref('historialPartidos').transaction(cur => aArray(cur).filter(p => p && p.id !== idPartido)).catch(errorEscritura);
@@ -2365,7 +2367,12 @@
 
     function vaciarTodoElHistorial() {
       if (soloLectura) return;
-      if(!confirm("¿Borrar TODOS los partidos del historial?")) return;
+      const respuesta = prompt(`⚠️ Vas a borrar TODOS los partidos del historial (${historialPartidos.length}) y sus estadísticas. No se puede deshacer.\n\nEscribe BORRAR para confirmar:`);
+      if (respuesta === null) return;
+      if (respuesta.trim().toUpperCase() !== 'BORRAR') {
+        alert('No se ha borrado nada: había que escribir BORRAR.');
+        return;
+      }
       historialPartidos = [];
       localStorage.setItem('futbol_historial', JSON.stringify(historialPartidos));
       db.ref('historialPartidos').set(historialPartidos);
