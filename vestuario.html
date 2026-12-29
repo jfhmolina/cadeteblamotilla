@@ -197,24 +197,29 @@ async function sincronizarPlantilla(){
 
 async function panelMister(pl, equipo, miembros, partidos){
   const actual = await leer("partidoActual");
-  // Por si la votación no se abrió al finalizar (por ejemplo, sin cobertura)
-  const ultimo = valores(await leer("historialPartidos"))[0];
-  const sinVotar = ultimo && Date.now() - ultimo.id < 3 * 86400000 && !partidos.some(([, p]) => p.histId === ultimo.id);
+  // Partidos del historial que aún no han tenido votación, el más reciente primero
+  const sinVotar = valores(await leer("historialPartidos"))
+    .filter(h => h.fecha && quienJugo(h).length > 1 && !partidos.some(([, p]) => p.histId === h.id))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id).slice(0, 15);
   const aprobados = Object.entries(miembros).filter(([, m]) => m.aprobado);
   const pendientes = Object.entries(miembros).filter(([, m]) => !m.aprobado);
   const hay = actual?.rival && actual.fecha && !partidos.some(([id]) => id === actual.fecha);
   const d = card("Panel del míster",
     pendientes.map(([u, m]) => `<div class="row" data-u="${esc(u)}"><span>${esc(m.nombre)}</span>
       <select>${opciones(Object.keys(pl))(pl)}</select><button class="ok">✓</button><button class="no sec">✕</button></div>`).join("") +
-    (sinVotar ? `<button id="abrir">Abrir votación: ${esc(ultimo.rival)} (${esc(ultimo.fecha)})</button>` : "") +
+    (sinVotar.length ? `<label for="elegido">Partido para votar</label><select id="elegido">${sinVotar.map(h =>
+      `<option value="${esc(h.id)}">${esc(h.rival)} (${esc(h.fecha)})</option>`).join("")}</select>
+      <button id="abrir">Abrir votación 24 horas</button>`
+      : `<p><small>No hay partidos pendientes de votar. Al finalizar un partido en Ayudante Míster, su votación se abre sola.</small></p>`) +
     (hay ? `<button id="nuevo">Abrir onces: ${esc(actual.rival)} (${esc(actual.fecha)})</button>`
          : `<small>Para que elijan su once antes del partido, configúralo en Ayudante Míster (rival y fecha).</small>`) +
     `<button class="sec" id="rk">${equipo.ranking ? "Ocultar" : "Mostrar"} ranking a los jugadores</button>` +
     (aprobados.length ? `<details><summary>Jugadores con acceso (${aprobados.length})</summary>` + aprobados.map(([u, m]) =>
       `<div class="row" data-u="${esc(u)}"><span>${esc(pl[m.jugadorId]?.nombre || "?")} <small>(${esc(m.nombre)})</small></span><button class="quitar sec">Quitar</button></div>`).join("") + "</details>" : ""));
   on(d, "#abrir", async () => {
-    if (!await abrirVotacion(db, ultimo, await leer("plantilla"))) return msg("El partido no tiene titulares marcados.");
-    await pintar();
+    const h = sinVotar.find(x => String(x.id) === $("#elegido").value);
+    if (!h || !confirm(`¿Abrir ahora la votación de ${h.rival} (${h.fecha})? Durará 24 horas.`)) return;
+    await abrirVotacion(db, h, await leer("plantilla")); await pintar();
   });
   on(d, ".quitar", async b => {
     if (!confirm("¿Quitar el acceso a este jugador? Tendrá que volver a pedirlo.")) return;
