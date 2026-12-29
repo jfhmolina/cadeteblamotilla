@@ -48,3 +48,22 @@ async function abrirVotacion(db, partido, plantilla) {
   });
   return true;
 }
+
+// Borra una votación y descuenta los puntos que dio
+async function borrarVotacion(db, mid){
+  const cambios = {["partidos/" + mid]: null, ["votos/" + mid]: null, ["onces/" + mid]: null};
+  for (const [u, s] of Object.entries((await db.ref("vestuario/puntos").get()).val() || {})) {
+    if (!s.porPartido?.[mid]) continue;
+    const {[mid]: _, ...porPartido} = s.porPartido;
+    const quedan = Object.values(porPartido), total = quedan.reduce((a, x) => a + x.total, 0);
+    cambios["puntos/" + u] = quedan.length ? {nombre: s.nombre, porPartido, total} : null;
+    cambios["ranking/" + u] = quedan.length ? {nombre: s.nombre, total} : null;
+  }
+  await db.ref("vestuario").update(cambios);
+}
+
+// Borra la votación de un partido del historial, si la tiene
+async function borrarVotacionDePartido(db, histId) {
+  const partidos = (await db.ref("vestuario/partidos").get()).val() || {};
+  for (const mid in partidos) if (partidos[mid].histId === histId) await borrarVotacion(db, mid);
+}
