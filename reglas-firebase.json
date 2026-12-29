@@ -1,0 +1,86 @@
+{
+  "rules": {
+    "plantilla": {
+      ".read": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2' || auth.uid === 'DqkQvIb5gcOXta8v1BO93qAoMM22')",
+      ".write": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2')"
+    },
+    "partidoActual": {
+      ".read": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2' || auth.uid === 'DqkQvIb5gcOXta8v1BO93qAoMM22')",
+      ".write": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2')"
+    },
+    "historialPartidos": {
+      ".read": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2' || auth.uid === 'DqkQvIb5gcOXta8v1BO93qAoMM22')",
+      ".write": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2')"
+    },
+    "vestuario": {
+      ".read": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2')",
+      ".write": "auth != null && (auth.uid === 'jNWrifI8p0WdGGDw0rV9F810qRd2' || auth.uid === 'Vhas5DIEo6gwy7WjwdtCGccaUBA2')",
+      "plantilla": {
+        ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true"
+      },
+      "partidos": {
+        ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true"
+      },
+      "equipo": {
+        ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true"
+      },
+      "ranking": {
+        ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && root.child('vestuario/equipo/ranking').val() === true"
+      },
+      "puntos": {
+        "$uid": {
+          ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid"
+        }
+      },
+      "miembros": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.child('aprobado').val() === false && !newData.child('jugadorId').exists()",
+          "nombre": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
+          },
+          "aprobado": {
+            ".validate": "newData.isBoolean()"
+          },
+          "jugadorId": {
+            ".validate": "newData.isString()"
+          },
+          "$otro": {
+            ".validate": false
+          }
+        }
+      },
+      "onces": {
+        "$mid": {
+          "$uid": {
+            ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid",
+            ".write": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid && newData.exists() && root.child('vestuario/partidos/' + $mid + '/estado').val() === 'previo'",
+            "elegidos": {
+              "$j": {
+                ".validate": "newData.val() === true"
+              }
+            },
+            "capitan": {
+              ".validate": "newData.isString()"
+            },
+            "$otro": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "votos": {
+        "$mid": {
+          "$uid": {
+            ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid",
+            ".write": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid && !data.exists() && root.child('vestuario/partidos/' + $mid + '/estado').val() === 'votacion' && now < root.child('vestuario/partidos/' + $mid + '/cierra').val() && root.child('vestuario/partidos/' + $mid + '/jugaron/' + root.child('vestuario/miembros/' + auth.uid + '/jugadorId').val()).val() === true",
+            ".validate": "newData.hasChildren(['mvp', 'esfuerzo', 'motivacion', 'companerismo', 'jugada'])",
+            "$cat": {
+              ".validate": "($cat === 'mvp' || $cat === 'esfuerzo' || $cat === 'motivacion' || $cat === 'companerismo' || $cat === 'jugada') && newData.isString() && newData.val() !== root.child('vestuario/miembros/' + auth.uid + '/jugadorId').val() && root.child('vestuario/partidos/' + $mid + '/jugaron/' + newData.val()).val() === true"
+            }
+          }
+        }
+      }
+    }
+  }
+}

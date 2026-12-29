@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0f17">
+<title>Vestuario - La Motilla B</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="vestuario-comun.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0b0f17;color:#f1f5f9;line-height:1.45}
+header{background:#0f172a;border-bottom:1px solid #1e293b;padding:14px 16px;color:#34d399;font-weight:800}
+main{max-width:448px;margin:auto;padding:16px}
+.card{background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:14px;margin-bottom:12px}
+h2{font-size:.95rem;margin:0 0 8px;color:#34d399}
+label{display:block;margin:8px 0 2px;font-size:.9rem}
+input,select,button,a.btn{font:inherit;width:100%;padding:10px;border-radius:12px;border:1px solid #1e293b;background:#020617;color:inherit}
+button,a.btn{background:#10b981;color:#020617;border:0;margin-top:8px;font-weight:700}
+a.btn{display:block;text-align:center;text-decoration:none}
+.sec{background:#1e293b!important;color:#e2e8f0!important}
+.row{display:flex;gap:8px;align-items:center;padding:4px 0}
+.row span{flex:1}
+.row input{width:auto}
+.row select{width:46%}
+.row button{width:auto;margin:0;padding:8px 10px}
+small{color:#94a3b8}
+details{margin-top:12px}summary{color:#94a3b8;font-size:.9rem}
+#msg{background:#422006;color:#fde68a;padding:10px;border-radius:12px;margin-bottom:12px;display:none}
+</style>
+</head>
+<body>
+<header>👕 Vestuario · La Motilla B</header>
+<main><div id="msg"></div><div id="app">Cargando…</div></main>
+<script>
+const firebaseConfig = {
+      apiKey: "AIzaSyAHdHkKa82oVQ2xroL90Sc7LBbti0ZVoPk",
+      authDomain: "la-motilla-cadete-b-c70c1.firebaseapp.com",
+      databaseURL: "https://la-motilla-cadete-b-c70c1-default-rtdb.firebaseio.com",
+      projectId: "la-motilla-cadete-b-c70c1",
+      storageBucket: "la-motilla-cadete-b-c70c1.appspot.com",
+      messagingSenderId: "533489115090",
+      appId: "1:533489115090:web:27b73dbcadb80a41b3f20b"
+    };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database(), auth = firebase.auth();
+
+// Los mismos usuarios que tienen escritura en las reglas
+const MISTERS = ['jNWrifI8p0WdGGDw0rV9F810qRd2', 'Vhas5DIEo6gwy7WjwdtCGccaUBA2'];
+// clave: [título, pregunta]. Si añades o quitas alguna, cambia también la lista en reglas-firebase.json
+const CATS = {
+  mvp: ["⭐ MVP", "¿Quién ha sido el MVP del partido?"],
+  esfuerzo: ["💪 Esfuerzo", "¿Quién ha trabajado más?"],
+  motivacion: ["📣 Motivación", "¿Quién ha motivado más al equipo?"],
+  companerismo: ["🤝 Compañerismo", "¿Quién ha sido mejor compañero?"],
+  jugada: ["✨ Mejor jugada", "¿Quién ha hecho la mejor jugada?"]
+};
+const MIN_VOTOS = 3; // con menos, se podría adivinar quién votó a quién
+const ERRORES = {
+  "auth/email-already-in-use": "Ese correo ya tiene cuenta. Pulsa Entrar.",
+  "auth/invalid-email": "El correo no es válido.",
+  "auth/weak-password": "La contraseña debe tener al menos 6 caracteres.",
+  "auth/wrong-password": "Correo o contraseña incorrectos.",
+  "auth/user-not-found": "Correo o contraseña incorrectos.",
+  "auth/invalid-login-credentials": "Correo o contraseña incorrectos.",
+  "auth/invalid-credential": "Correo o contraseña incorrectos.",
+  "auth/missing-password": "Escribe la contraseña.",
+  "auth/too-many-requests": "Demasiados intentos. Espera unos minutos.",
+  "auth/network-request-failed": "No hay conexión."
+};
+const textoError = e => ERRORES[e.code] || (/permission.?denied/i.test(String(e.code || e.message))
+  ? "No tienes permiso o el plazo ha terminado. Recarga la página." : "No se pudo completar: " + (e.message || e));
+const cuando = ts => new Date(ts).toLocaleString("es-ES", {weekday: "long", hour: "2-digit", minute: "2-digit"});
+const vencida = p => p.estado === "votacion" && Date.now() >= (p.cierra || 0);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const claves = v => Object.keys(v || {}).filter(k => v[k]);
+let uid = null;
+
+const leer = async p => (await db.ref(p).get()).val();
+const guardar = (p, v) => db.ref(p).set(v);
+
+function msg(t){ const m = $("#msg"); m.textContent = t; m.style.display = t ? "block" : "none"; }
+function card(titulo, html){
+  const d = document.createElement("div");
+  d.className = "card";
+  d.innerHTML = (titulo ? `<h2>${esc(titulo)}</h2>` : "") + html;
+  $("#app").append(d);
+  return d;
+}
+function on(el, sel, fn){
+  el.querySelectorAll(sel).forEach(b => b.onclick = async () => {
+    b.disabled = true; msg("");
+    try { await fn(b); } catch(e) { msg(textoError(e)); }
+    b.disabled = false;
+  });
+}
+const opciones = ids => pl => '<option value="">— elige —</option>' +
+  ids.filter(i => pl[i]).map(i => `<option value="${esc(i)}">#${esc(pl[i].dorsal)} ${esc(pl[i].nombre)}</option>`).join("");
+
+/* Puntos. Jugar: 2. Cada reconocimiento: 1. Cada voto de MVP: 2.
+   Tu total: tu once (capitán x2) + tus propios puntos x2. */
+function calcular(jugaron, votos, onces, miembros){
+  const pts = {}, rec = {};
+  jugaron.forEach(j => { pts[j] = 2; rec[j] = Object.fromEntries(Object.keys(CATS).map(c => [c, 0])); });
+  Object.entries(votos).forEach(([u, v]) => {
+    const yo = miembros[u]?.jugadorId;
+    if (!jugaron.includes(yo)) return;
+    for (const c in CATS) if (v[c] !== yo && rec[v[c]]) { rec[v[c]][c]++; pts[v[c]] += c === "mvp" ? 2 : 1; }
+  });
+  const porUsuario = {};
+  Object.entries(miembros).forEach(([u, m]) => {
+    if (!m.aprobado || !m.jugadorId) return;
+    let total = 2 * (pts[m.jugadorId] || 0);
+    const o = onces[u];
+    if (o) claves(o.elegidos).slice(0, 11).filter(j => j !== m.jugadorId)
+      .forEach(j => total += (pts[j] || 0) * (j === o.capitan ? 2 : 1));
+    porUsuario[u] = {total, rec: rec[m.jugadorId] || null};
+  });
+  return {porUsuario, rec};
+}
+
+async function cerrar(mid, partido, pl, miembros){
+  let votos = await leer("vestuario/votos/" + mid) || {};
+  if (Object.keys(votos).length < MIN_VOTOS) votos = {}; // sin votos suficientes solo puntúa haber jugado
+  const onces = await leer("vestuario/onces/" + mid) || {};
+  const {porUsuario, rec} = calcular(claves(partido.jugaron), votos, onces, miembros);
+  const cambios = {};
+  for (const [u, r] of Object.entries(porUsuario)) {
+    const s = await leer("vestuario/puntos/" + u) || {};
+    const porPartido = {...(s.porPartido || {}), [mid]: r};
+    cambios["puntos/" + u] = {nombre: pl[miembros[u].jugadorId]?.nombre || miembros[u].nombre,
+      porPartido, total: Object.values(porPartido).reduce((a, x) => a + x.total, 0)};
+    // El ranking va aparte para que nadie pueda ver los votos que recibe otro
+    cambios["ranking/" + u] = {nombre: cambios["puntos/" + u].nombre, total: cambios["puntos/" + u].total};
+  }
+  const top = {};
+  for (const c in CATS) {
+    const max = Math.max(0, ...Object.values(rec).map(r => r[c]));
+    top[c] = max ? Object.keys(rec).filter(j => rec[j][c] === max).map(j => pl[j]?.nombre || "?").join(", ") : "—";
+  }
+  cambios["partidos/" + mid + "/estado"] = "cerrado";
+  cambios["partidos/" + mid + "/destacados"] = top;
+  await db.ref("vestuario").update(cambios);
+}
+
+async function pintar(){
+  $("#app").innerHTML = ""; msg("");
+  if (!uid) return entrar();
+  const mister = MISTERS.includes(uid);
+  // El usuario de solo lectura puede leer la raíz, pero aquí no participa
+  const yo = mister ? null : await leer("vestuario/miembros/" + uid);
+  if (!mister) {
+    if (!yo) return unirse();
+    if (!yo.aprobado) { card("Solicitud enviada", "El míster tiene que aprobarte."); return pie(false); }
+  }
+  if (mister) await sincronizarPlantilla();
+  const pl = await leer("vestuario/plantilla") || {};
+  const equipo = await leer("vestuario/equipo") || {};
+  const miembros = mister ? await leer("vestuario/miembros") || {} : {};
+  const leerPartidos = async () => Object.entries(await leer("vestuario/partidos") || {}).sort((a, b) => b[0].localeCompare(a[0]));
+  let partidos = await leerPartidos();
+  if (mister && partidos.some(([, p]) => vencida(p))) {
+    for (const [mid, p] of partidos) if (vencida(p)) await cerrar(mid, p, pl, miembros);
+    partidos = await leerPartidos();
+  }
+
+  if (mister) await panelMister(pl, equipo, miembros, partidos);
+  for (const [mid, p] of partidos.filter(x => x[1].estado !== "cerrado")) {
+    if (mister) await partidoMister(mid, p, pl, miembros);
+    else await partidoJugador(mid, p, pl, yo);
+  }
+  await marcador(equipo, mister);
+  partidos.filter(x => x[1].estado === "cerrado").slice(0, 3).forEach(([, p]) => {
+    const hay = Object.keys(CATS).filter(c => p.destacados?.[c] && p.destacados[c] !== "—");
+    const d = card(`Destacados · ${p.rival} (${p.fecha})`, hay.length
+      ? hay.map(c => `<div class="row"><span>${CATS[c][0]}</span><b>${esc(p.destacados[c])}</b></div>`).join("") +
+        (mister ? '<button class="sec">📲 Copiar para WhatsApp</button>' : "")
+      : "<small>No hubo votos suficientes en este partido.</small>");
+    on(d, "button", () => copiar(`🏆 *DESTACADOS*\n🆚 ${p.rival} (${p.fecha})\n\n` +
+      hay.map(c => `${CATS[c][0]}: *${p.destacados[c]}*`).join("\n") + "\n\n¡Enhorabuena, equipo! 👏"));
+  });
+  pie(mister);
+}
+
+async function copiar(texto){
+  try { await navigator.clipboard.writeText(texto); msg("Copiado."); }
+  catch(e) { msg("No se pudo copiar."); }
+}
+
+async function sincronizarPlantilla(){
+  await guardar("vestuario/plantilla", plantillaVestuario(await leer("plantilla")));
+}
+
+async function panelMister(pl, equipo, miembros, partidos){
+  const actual = await leer("partidoActual");
+  // Por si la votación no se abrió al finalizar (por ejemplo, sin cobertura)
+  const ultimo = valores(await leer("historialPartidos"))[0];
+  const sinVotar = ultimo && Date.now() - ultimo.id < 3 * 86400000 && !partidos.some(([, p]) => p.histId === ultimo.id);
+  const aprobados = Object.entries(miembros).filter(([, m]) => m.aprobado);
+  const pendientes = Object.entries(miembros).filter(([, m]) => !m.aprobado);
+  const hay = actual?.rival && actual.fecha && !partidos.some(([id]) => id === actual.fecha);
+  const d = card("Panel del míster",
+    pendientes.map(([u, m]) => `<div class="row" data-u="${esc(u)}"><span>${esc(m.nombre)}</span>
+      <select>${opciones(Object.keys(pl))(pl)}</select><button class="ok">✓</button><button class="no sec">✕</button></div>`).join("") +
+    (sinVotar ? `<button id="abrir">Abrir votación: ${esc(ultimo.rival)} (${esc(ultimo.fecha)})</button>` : "") +
+    (hay ? `<button id="nuevo">Abrir onces: ${esc(actual.rival)} (${esc(actual.fecha)})</button>`
+         : `<small>Para que elijan su once antes del partido, configúralo en Ayudante Míster (rival y fecha).</small>`) +
+    `<button class="sec" id="rk">${equipo.ranking ? "Ocultar" : "Mostrar"} ranking a los jugadores</button>` +
+    (aprobados.length ? `<details><summary>Jugadores con acceso (${aprobados.length})</summary>` + aprobados.map(([u, m]) =>
+      `<div class="row" data-u="${esc(u)}"><span>${esc(pl[m.jugadorId]?.nombre || "?")} <small>(${esc(m.nombre)})</small></span><button class="quitar sec">Quitar</button></div>`).join("") + "</details>" : ""));
+  on(d, "#abrir", async () => {
+    if (!await abrirVotacion(db, ultimo, await leer("plantilla"))) return msg("El partido no tiene titulares marcados.");
+    await pintar();
+  });
+  on(d, ".quitar", async b => {
+    if (!confirm("¿Quitar el acceso a este jugador? Tendrá que volver a pedirlo.")) return;
+    await db.ref("vestuario/miembros/" + b.closest(".row").dataset.u).remove(); await pintar();
+  });
+  on(d, ".ok", async b => {
+    const fila = b.closest(".row"), jugadorId = fila.querySelector("select").value;
+    if (!jugadorId) return msg("Elige qué jugador es.");
+    if (Object.values(miembros).some(m => m.aprobado && m.jugadorId === jugadorId)) return msg("Ese jugador ya tiene cuenta aprobada.");
+    await db.ref("vestuario/miembros/" + fila.dataset.u).update({aprobado: true, jugadorId}); await pintar();
+  });
+  on(d, ".no", async b => { await db.ref("vestuario/miembros/" + b.closest(".row").dataset.u).remove(); await pintar(); });
+  on(d, "#nuevo", async () => {
+    await guardar("vestuario/partidos/" + actual.fecha, {rival: actual.rival, fecha: actual.fecha, estado: "previo"}); await pintar();
+  });
+  on(d, "#rk", async () => { await guardar("vestuario/equipo/ranking", !equipo.ranking); await pintar(); });
+}
+
+async function partidoMister(mid, p, pl, miembros){
+  const titulo = `${p.rival} · ${p.fecha}`;
+  if (p.estado === "previo") {
+    const d = card(titulo, `<small>Los jugadores eligen su once. La votación se abre sola al finalizar el partido en Ayudante Míster.</small>
+      <button class="sec borrar">Borrar partido</button>`);
+    on(d, ".borrar", async () => { await db.ref("vestuario/partidos/" + mid).remove(); await pintar(); });
+  } else {
+    const votos = await leer("vestuario/votos/" + mid) || {}, n = Object.keys(votos).length;
+    const cuenta = j => Object.keys(miembros).find(u => miembros[u].aprobado && miembros[u].jugadorId === j);
+    const nombres = js => js.map(j => esc(pl[j]?.nombre || "?")).join(", ");
+    const faltan = claves(p.jugaron).filter(j => cuenta(j) && !votos[cuenta(j)]);
+    const sinCuenta = claves(p.jugaron).filter(j => !cuenta(j));
+    const d = card(titulo, `<p>Han votado ${n} de ${claves(p.jugaron).length}. Se cierra el ${esc(cuando(p.cierra))}.</p>` +
+      (faltan.length ? `<p><small>Faltan: ${nombres(faltan)}</small></p>` : "") +
+      (sinCuenta.length ? `<p><small>Sin cuenta aprobada: ${nombres(sinCuenta)}</small></p>` : "") +
+      `<button class="avisar">📲 Copiar aviso para WhatsApp</button><button class="cerrar sec">Cerrar ya y publicar</button><button class="cancelar sec">Cancelar votación</button>`);
+    on(d, ".avisar", () => copiar(`🗳 *VOTACIÓN DEL VESTUARIO*\n🆚 ${p.rival} (${p.fecha})\n\nSi has jugado, vota al MVP y a los destacados. Tienes hasta el ${cuando(p.cierra)}.\n${location.href.split(/[?#]/)[0]}`));
+    on(d, ".cancelar", async () => {
+      if (!confirm("¿Cancelar la votación? Se borrarán los votos de este partido.")) return;
+      await db.ref("vestuario").update({["partidos/" + mid]: null, ["votos/" + mid]: null, ["onces/" + mid]: null}); await pintar();
+    });
+    on(d, ".cerrar", async () => {
+      if (n < MIN_VOTOS) return msg(`Hacen falta al menos ${MIN_VOTOS} votos para proteger el anonimato.`);
+      await cerrar(mid, p, pl, miembros); await pintar();
+    });
+  }
+}
+
+async function partidoJugador(mid, p, pl, yo){
+  const titulo = `${p.rival} · ${p.fecha}`;
+  const otros = Object.keys(pl).filter(i => i !== yo.jugadorId);
+  if (p.estado === "previo") {
+    const mio = await leer(`vestuario/onces/${mid}/${uid}`) || {};
+    const d = card(`Tu once · ${titulo}`, `<small>Hasta 11 compañeros. El capitán puntúa doble.</small>` +
+      otros.map(i => `<label class="row"><input type="checkbox" value="${esc(i)}" ${mio.elegidos?.[i] ? "checked" : ""}><span>#${esc(pl[i].dorsal)} ${esc(pl[i].nombre)}</span></label>`).join("") +
+      `<label>Capitán</label><select>${opciones(otros)(pl)}</select><button>Guardar once</button>`);
+    d.querySelector("select").value = mio.capitan || "";
+    on(d, "button", async () => {
+      const ids = [...d.querySelectorAll("input:checked")].map(i => i.value);
+      const capitan = d.querySelector("select").value;
+      if (!ids.length || ids.length > 11) return msg("Elige entre 1 y 11.");
+      if (!ids.includes(capitan)) return msg("El capitán tiene que estar en tu once.");
+      await guardar(`vestuario/onces/${mid}/${uid}`, {elegidos: Object.fromEntries(ids.map(i => [i, true])), capitan});
+      msg("Once guardado.");
+    });
+  } else if (vencida(p)) {
+    card(titulo, "La votación ha terminado. El míster publicará pronto a los destacados.");
+  } else if (p.jugaron?.[yo.jugadorId]) {
+    if (await leer(`vestuario/votos/${mid}/${uid}`)) return card(titulo, `Voto enviado ✔ Los destacados se publican cuando cierre la votación (${esc(cuando(p.cierra))}).`);
+    const comp = claves(p.jugaron).filter(i => i !== yo.jugadorId);
+    const d = card(`Vota · ${titulo}`, `<small>Tus compañeros no ven a quién votas. Tienes hasta el ${esc(cuando(p.cierra))}.</small>` +
+      Object.entries(CATS).map(([c, n]) => `<label>${n[1]}</label><select data-c="${c}">${opciones(comp)(pl)}</select>`).join("") +
+      `<button>Enviar voto</button>`);
+    on(d, "button", async () => {
+      const v = {};
+      d.querySelectorAll("select").forEach(s => v[s.dataset.c] = s.value);
+      if (Object.values(v).some(x => !x)) return msg("Responde a todas las preguntas.");
+      await guardar(`vestuario/votos/${mid}/${uid}`, v); await pintar();
+    });
+  } else card(titulo, "Votación abierta para quienes jugaron.");
+}
+
+async function marcador(equipo, mister){
+  if (!mister) {
+    const s = await leer("vestuario/puntos/" + uid);
+    if (s) card(`Tus puntos: ${s.total}`, Object.entries(CATS).map(([c, n]) =>
+      `<div class="row"><span>${n[0]}</span><b>${Object.values(s.porPartido).reduce((a, x) => a + (x.rec?.[c] || 0), 0)}</b></div>`).join(""));
+  }
+  if (mister || equipo.ranking) {
+    const todos = Object.values(await leer("vestuario/ranking") || {}).sort((a, b) => b.total - a.total);
+    if (todos.length) card("Ranking", todos.map((s, i) =>
+      `<div class="row"><span>${i + 1}. ${esc(s.nombre)}</span><b>${s.total}</b></div>`).join(""));
+  }
+}
+
+function entrar(){
+  const d = card("Entrar", `<label>Correo</label><input id="em" type="email">
+    <label>Contraseña (mínimo 6)</label><input id="pw" type="password">
+    <button data-a="signInWithEmailAndPassword">Entrar</button><button class="sec" data-a="createUserWithEmailAndPassword">Crear cuenta</button><button class="sec" id="olvido">He olvidado mi contraseña</button>`);
+  on(d, "#olvido", async () => {
+    const correo = $("#em").value.trim();
+    if (!correo) return msg("Escribe tu correo y vuelve a pulsar.");
+    await auth.sendPasswordResetEmail(correo);
+    msg("Si ese correo tiene cuenta, recibirás un mensaje para cambiar la contraseña.");
+  });
+  on(d, "[data-a]", b => auth[b.dataset.a]($("#em").value.trim(), $("#pw").value));
+}
+function unirse(){
+  const d = card("Unirte al equipo", `<label>Tu nombre</label><input id="nm" maxlength="30"><button>Pedir acceso</button>`);
+  on(d, "button", async () => {
+    const nombre = $("#nm").value.trim();
+    if (!nombre) return msg("Escribe tu nombre.");
+    await guardar("vestuario/miembros/" + uid, {nombre, aprobado: false}); await pintar();
+  });
+  pie(false);
+}
+function pie(mister){
+  const d = card("", (mister ? '<a class="btn sec" href="./">⚽ Volver a Ayudante Míster</a>' : "") + '<button class="sec">Cerrar sesión</button>');
+  on(d, "button", () => auth.signOut());
+}
+
+auth.onAuthStateChanged(u => { uid = u ? u.uid : null; pintar().catch(e => msg(textoError(e))); });
+</script>
+</body>
+</html>
