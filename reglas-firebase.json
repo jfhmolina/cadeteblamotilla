@@ -74,9 +74,9 @@
           "$uid": {
             ".read": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid",
             ".write": "auth != null && root.child('vestuario/miembros/' + auth.uid + '/aprobado').val() === true && auth.uid === $uid && !data.exists() && root.child('vestuario/partidos/' + $mid + '/estado').val() === 'votacion' && now < root.child('vestuario/partidos/' + $mid + '/cierra').val() && root.child('vestuario/partidos/' + $mid + '/jugaron/' + root.child('vestuario/miembros/' + auth.uid + '/jugadorId').val()).val() === true",
-            ".validate": "newData.hasChildren(['mvp', 'esfuerzo', 'motivacion', 'companerismo', 'jugada'])",
+            ".validate": "newData.hasChildren(['mvp', 'garra', 'superacion', 'animo', 'defensa', 'pase'])",
             "$cat": {
-              ".validate": "($cat === 'mvp' || $cat === 'esfuerzo' || $cat === 'motivacion' || $cat === 'companerismo' || $cat === 'jugada') && newData.isString() && newData.val() !== root.child('vestuario/miembros/' + auth.uid + '/jugadorId').val() && root.child('vestuario/partidos/' + $mid + '/jugaron/' + newData.val()).val() === true"
+              ".validate": "($cat === 'mvp' || $cat === 'garra' || $cat === 'superacion' || $cat === 'animo' || $cat === 'defensa' || $cat === 'pase') && newData.isString() && newData.val() !== root.child('vestuario/miembros/' + auth.uid + '/jugadorId').val() && root.child('vestuario/partidos/' + $mid + '/jugaron/' + newData.val()).val() === true"
             }
           }
         }
