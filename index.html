@@ -419,7 +419,7 @@
 
 
     // ===== PORTEROS, OCASIONES / PARADAS Y EXPORTACIÓN =====
-    const DORSALES_PORTERO = [1, 13]; // Jose Hdez y Javi Conde
+    const DORSALES_PORTERO = [1, 13];
 
     function esPorteroId(id) {
       const j = plantilla.find(x => x.id === id);
@@ -754,33 +754,9 @@
       }
     });
 
-    const plantillaInicial = [
-      { id: 1, dorsal: 1, nombre: "Jose Hdez" },
-      { id: 3, dorsal: 3, nombre: "Ivan" },
-      { id: 4, dorsal: 4, nombre: "Pablo L" },
-      { id: 5, dorsal: 5, nombre: "Jose Barbecho" },
-      { id: 6, dorsal: 6, nombre: "Roberto" },
-      { id: 7, dorsal: 7, nombre: "Marcos Adell" },
-      { id: 8, dorsal: 8, nombre: "Héctor" },
-      { id: 9, dorsal: 9, nombre: "Miguel" },
-      { id: 10, dorsal: 10, nombre: "Javi Bueno" },
-      { id: 12, dorsal: 12, nombre: "Samuel" },
-      { id: 13, dorsal: 13, nombre: "Javi Conde" },
-      { id: 14, dorsal: 14, nombre: "Dani" },
-      { id: 15, dorsal: 15, nombre: "Alejandro Lobato" },
-      { id: 16, dorsal: 16, nombre: "David Gualberto" },
-      { id: 17, dorsal: 17, nombre: "Luis" },
-      { id: 19, dorsal: 19, nombre: "Marcos Barrera" },
-      { id: 20, dorsal: 20, nombre: "Alvaro Brachi" },
-      { id: 21, dorsal: 21, nombre: "Marcos Dominguez" },
-      { id: 22, dorsal: 22, nombre: "Oscar" },
-      { id: 23, dorsal: 23, nombre: "Javier Perez" },
-      { id: 24, dorsal: 24, nombre: "Carlos Cousinou" },
-      { id: 28, dorsal: 28, nombre: "Andrés Murillo" },
-      { id: 30, dorsal: 30, nombre: "Jorge Ramos" }
-    ];
-
-    let plantilla = leerLocal('futbol_plantilla') || plantillaInicial;
+    // Los nombres NO van en este archivo (es público): la plantilla se lee de Firebase tras iniciar sesión
+    let plantilla = aArray(leerLocal('futbol_plantilla'));
+    let plantillaCargada = false; // evita sobrescribir la plantilla remota antes de haberla recibido
     let partidoActual = normalizarPartido(leerLocal('futbol_partido_activo') || crearEstadoPartido());
     let historialPartidos = (leerLocal('futbol_historial') || []).map(normalizarHistorial);
     let timerInterval = null;
@@ -859,6 +835,8 @@
         const v = snap.val();
         comprobarSemilla('plantilla', v);
         if (v) plantilla = aArray(v);
+        plantillaCargada = true;
+        if (partidoActual.convocados.length === 0) partidoActual.convocados = idsActivos();
         renderTodo();
       }, errorListener);
 
@@ -889,6 +867,7 @@
       refsListeners.forEach(r => r.off('value'));
       refsListeners = [];
       listenersActivos = false;
+      plantillaCargada = false;
       detenerTimerLoop();
     }
 
@@ -2221,6 +2200,10 @@
 
     function agregarJugadorManual() {
       if (soloLectura) return;
+      if (!plantillaCargada) {
+        alert('La plantilla todavía no se ha cargado. Comprueba la conexión e inténtalo de nuevo.');
+        return;
+      }
       let nom = prompt("Nombre del nuevo jugador:");
       if(!nom) return;
       nom = nom.trim();
