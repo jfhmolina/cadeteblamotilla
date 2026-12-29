@@ -266,7 +266,7 @@
           <span>Historial</span>
         </button>
         <a href="vestuario.html" class="flex-1 py-1.5 flex flex-col items-center gap-1 text-slate-400 hover:text-slate-200 transition">
-          <span class="text-lg">👕</span>
+          <span class="text-lg" style="position:relative;">👕<span id="avisoVestuario" class="hidden" style="position:absolute;top:-2px;right:-12px;min-width:17px;height:17px;padding:0 4px;border-radius:9999px;background:#e11d48;color:#fff;font-size:10px;line-height:17px;text-align:center;font-weight:800;"></span></span>
           <span>Vestuario</span>
         </a>
       </div>
@@ -871,9 +871,24 @@
         historialPartidos = v ? aArray(v).map(normalizarHistorial) : [];
         renderTodo();
       }, errorListener);
+
+      // Solo los místers pueden leerlo; al resto Firebase se lo deniega y no ven el número
+      const refMiembros = db.ref('vestuario/miembros');
+      refsListeners.push(refMiembros);
+      refMiembros.on('value', snap => mostrarSolicitudes(snap.val()), () => {});
+    }
+
+    // Número rojo en la pestaña Vestuario: jugadores que esperan aprobación
+    function mostrarSolicitudes(miembros) {
+      const n = Object.values(miembros || {}).filter(m => m && !m.aprobado).length;
+      const el = document.getElementById('avisoVestuario');
+      el.innerText = n;
+      el.title = `${n} solicitudes pendientes`;
+      el.classList.toggle('hidden', n === 0);
     }
 
     function detenerListeners() {
+      mostrarSolicitudes(null);
       refsListeners.forEach(r => r.off('value'));
       refsListeners = [];
       listenersActivos = false;
@@ -2257,7 +2272,7 @@
 
     function finalizarPartido() {
       if (soloLectura) return;
-      if(!confirm("¿Deseas dar por finalizado este partido y guardarlo en el historial?\n\nSe abrirá la votación del vestuario durante 24 horas.")) return;
+      if(!confirm(`¿Deseas dar por finalizado este partido y guardarlo en el historial?\n\nSe abrirá la votación del vestuario durante ${HORAS_VOTACION} horas.`)) return;
       consolidarMinutos();
       if (partidoActual.corriendo) {
         partidoActual.segundos = segundosActuales();

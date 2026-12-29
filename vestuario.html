@@ -147,6 +147,19 @@ async function cerrar(mid, partido, pl, miembros){
   await db.ref("vestuario").update(cambios);
 }
 
+// Borra una votación cerrada y descuenta los puntos que dio
+async function borrarVotacion(mid){
+  const cambios = {["partidos/" + mid]: null, ["votos/" + mid]: null, ["onces/" + mid]: null};
+  for (const [u, s] of Object.entries(await leer("vestuario/puntos") || {})) {
+    if (!s.porPartido?.[mid]) continue;
+    const {[mid]: _, ...porPartido} = s.porPartido;
+    const quedan = Object.values(porPartido), total = quedan.reduce((a, x) => a + x.total, 0);
+    cambios["puntos/" + u] = quedan.length ? {nombre: s.nombre, porPartido, total} : null;
+    cambios["ranking/" + u] = quedan.length ? {nombre: s.nombre, total} : null;
+  }
+  await db.ref("vestuario").update(cambios);
+}
+
 async function pintar(){
   $("#app").innerHTML = ""; msg("");
   if (!uid) return entrar();
@@ -183,13 +196,18 @@ async function pintar(){
     else await partidoJugador(mid, p, pl, yo);
   }
   await marcador(equipo, mister);
-  partidos.filter(x => x[1].estado === "cerrado").slice(0, 3).forEach(([, p]) => {
+  partidos.filter(x => x[1].estado === "cerrado").slice(0, mister ? 15 : 3).forEach(([mid, p]) => {
     const hay = Object.keys(CATS).filter(c => p.destacados?.[c] && p.destacados[c] !== "—");
-    const d = card(`Destacados · ${p.titulo || p.rival} (${diaMes(p.fecha)})`, hay.length
+    const d = card(`Destacados · ${p.titulo || p.rival} (${diaMes(p.fecha)})`, (hay.length
       ? hay.map(c => `<div class="row"><span>${CATS[c][0]}</span><b>${esc(p.destacados[c])}</b></div>`).join("") +
-        (mister ? '<button class="sec">📲 Copiar para WhatsApp</button>' : "")
-      : "<small>No hubo votos suficientes en este partido.</small>");
-    on(d, "button", () => copiar(`🏆 *DESTACADOS*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\n` +
+        (mister ? '<button class="sec copiar">📲 Copiar para WhatsApp</button>' : "")
+      : "<small>No hubo votos suficientes en este partido.</small>") +
+      (mister ? '<button class="sec borrar">🗑 Borrar esta votación</button>' : ""));
+    on(d, ".borrar", async () => {
+      if (!confirm(`¿Borrar la votación de ${p.titulo || p.rival}? Se quitan sus destacados, votos y puntos. El partido sigue en el historial.`)) return;
+      await borrarVotacion(mid); await pintar();
+    });
+    on(d, ".copiar", () => copiar(`🏆 *DESTACADOS*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\n` +
       hay.map(c => `${CATS[c][0]}: *${p.destacados[c]}*`).join("\n") + "\n\n¡Enhorabuena, equipo! 👏"));
   });
   pie(mister);
@@ -218,21 +236,28 @@ async function panelMister(pl, equipo, miembros, partidos){
       <select>${opciones(Object.keys(pl))(pl)}</select><button class="ok">✓</button><button class="no sec">✕</button></div>`).join("") +
     (sinVotar.length ? `<label for="elegido">Partido para votar</label><select id="elegido">${sinVotar.map(h =>
       `<option value="${esc(h.id)}">${esc(diaMes(h.fecha))} · ${esc(tituloResultado(h))}</option>`).join("")}</select>
-      <button id="abrir">Abrir votación 24 horas</button>`
+      <button id="abrir">Abrir votación ${HORAS_VOTACION} horas</button>`
       : `<p><small>No hay partidos pendientes de votar. Al finalizar un partido en Ayudante Míster, su votación se abre sola.</small></p>`) +
     (hay ? `<button id="nuevo">Abrir onces: ${esc(actual.rival)} (${esc(diaMes(actual.fecha))})</button>`
          : `<small>Para que elijan su once antes del partido, configúralo en Ayudante Míster (rival y fecha).</small>`) +
     `<button class="sec" id="rk">${equipo.ranking ? "Ocultar" : "Mostrar"} ranking a los jugadores</button>` +
     (aprobados.length ? `<details><summary>Jugadores con acceso (${aprobados.length})</summary>` + aprobados.map(([u, m]) =>
-      `<div class="row" data-u="${esc(u)}"><span>${esc(pl[m.jugadorId]?.nombre || "?")} <small>(${esc(m.nombre)})</small></span><button class="quitar sec">Quitar</button></div>`).join("") + "</details>" : ""));
+      `<div class="row" data-u="${esc(u)}"><span>${esc(pl[m.jugadorId]?.nombre || "?")} <small>(${esc(m.nombre)})</small></span><button class="quitar sec">Quitar</button></div>`).join("") + "</details>" : "") +
+    (partidos.length ? `<details><summary>Empezar de cero</summary><small>Borra todas las votaciones, votos, onces y puntos. No toca las cuentas de los jugadores ni el historial de partidos.</small>
+      <button class="sec" id="vaciar">🗑 Borrar todas las votaciones</button></details>` : ""));
+  on(d, "#vaciar", async () => {
+    if (prompt("Se borrarán TODAS las votaciones y los puntos, y no se puede deshacer.\n\nEscribe BORRAR para confirmar:")?.trim().toUpperCase() !== "BORRAR") return;
+    await db.ref("vestuario").update({partidos: null, votos: null, onces: null, puntos: null, ranking: null}); await pintar();
+  });
   on(d, "#abrir", async () => {
     const h = sinVotar.find(x => String(x.id) === $("#elegido").value);
-    if (!h || !confirm(`¿Abrir ahora la votación de ${tituloResultado(h)} (${diaMes(h.fecha)})? Durará 24 horas.`)) return;
+    if (!h || !confirm(`¿Abrir ahora la votación de ${tituloResultado(h)} (${diaMes(h.fecha)})? Durará ${HORAS_VOTACION} horas.`)) return;
     await abrirVotacion(db, h, await leer("plantilla")); await pintar();
   });
   on(d, ".quitar", async b => {
-    if (!confirm("¿Quitar el acceso a este jugador? Tendrá que volver a pedirlo.")) return;
-    await db.ref("vestuario/miembros/" + b.closest(".row").dataset.u).remove(); await pintar();
+    if (!confirm("¿Quitar el acceso a este jugador? Se borran también sus puntos y tendrá que volver a pedir acceso.")) return;
+    const u = b.closest(".row").dataset.u;
+    await db.ref("vestuario").update({["miembros/" + u]: null, ["puntos/" + u]: null, ["ranking/" + u]: null}); await pintar();
   });
   on(d, ".ok", async b => {
     const fila = b.closest(".row"), jugadorId = fila.querySelector("select").value;
