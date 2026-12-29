@@ -1045,11 +1045,23 @@
         alert('Pausa el tiempo antes de cambiar de parte.');
         return;
       }
-      partidoActual.periodo = partidoActual.periodo === '1ª Parte' ? '2ª Parte' : '1ª Parte';
-      // Al pasar a la 2ª parte el cronómetro vuelve a 00:00 (los segundos de cada jugador no se tocan)
-      partidoActual.offsetPeriodoSeg = partidoActual.periodo === '2ª Parte' ? segundosActuales() : 0;
+      const ahora = segundosActuales();
+      if (partidoActual.periodo === '1ª Parte') {
+        // Si se volvió a la 1ª parte por error, sin que corriera el reloj, la 2ª sigue por donde iba
+        const previa = partidoActual.segundaParte;
+        const recuperar = !!previa && num(previa.seg) === ahora;
+        if (!confirm(recuperar ? '¿Volver a la 2ª Parte? El cronómetro sigue por donde iba.' : '¿Empezar la 2ª Parte? El cronómetro se pone a 00:00.')) return;
+        partidoActual.periodo = '2ª Parte';
+        partidoActual.offsetPeriodoSeg = recuperar ? num(previa.offset) : ahora;
+        partidoActual.segundaParte = null;
+      } else {
+        if (!confirm('¿Volver a la 1ª Parte?')) return;
+        partidoActual.segundaParte = { offset: num(partidoActual.offsetPeriodoSeg), seg: ahora };
+        partidoActual.periodo = '1ª Parte';
+        partidoActual.offsetPeriodoSeg = 0;
+      }
       document.getElementById('periodoTag').innerText = partidoActual.periodo;
-      guardarCampos(['periodo', 'offsetPeriodoSeg']);
+      guardarCampos(['periodo', 'offsetPeriodoSeg', 'segundaParte']);
       actualizarRelojUI();
     }
 
@@ -1155,8 +1167,10 @@
       }).catch(errorEscritura);
     }
 
-    function quitarEventoRemoto(id) {
-      db.ref('partidoActual/eventos').transaction(cur => aArray(cur).filter(e => e && e.id !== id)).catch(errorEscritura);
+    // Quita un suceso y, si se indica, sustituye otro por su versión corregida
+    function quitarEventoRemoto(id, corregido) {
+      db.ref('partidoActual/eventos').transaction(cur => aArray(cur).filter(e => e && e.id !== id)
+        .map(e => (corregido && e.id === corregido.id) ? corregido : e)).catch(errorEscritura);
     }
 
     // ===== CONVOCATORIA (trabaja sobre un borrador: Cancelar no cambia nada) =====
@@ -1567,8 +1581,8 @@
 
     function llenarSelectJugadores(elementId, listaIds, opcionVacia = false) {
       let sel = document.getElementById(elementId);
-      sel.innerHTML = '';
-      if(opcionVacia) sel.innerHTML = `<option value="">-- Ninguno / General --</option>`;
+      // Nadie sale elegido de antemano, para no apuntar un suceso al jugador equivocado
+      sel.innerHTML = `<option value="">${opcionVacia ? '-- Ninguno / General --' : '-- Elige jugador --'}</option>`;
 
       listaIds.forEach(id => {
         if (partidoActual.expulsados && partidoActual.expulsados.includes(id)) return;
@@ -1829,20 +1843,32 @@
           return;
         }
       }
-      if (!confirm(`¿Borrar este suceso?\n\n[${ev.minuto}'] ${textoPlano(ev.texto)}`)) return;
+      // Si se borra la primera amarilla, la segunda pasa a ser la primera y deja de ser expulsión
+      const segunda = (ev.tipo === 'TARJETA' && subtipoTarjeta(ev) === 'Amarilla')
+        ? partidoActual.eventos.find(e => e.tipo === 'TARJETA' && e.segundaAmarilla && e.jugadorId === ev.jugadorId) : null;
+      if (!confirm(`¿Borrar este suceso?\n\n[${ev.minuto}'] ${textoPlano(ev.texto)}` +
+        (segunda ? '\n\nSu segunda amarilla quedará como única amarilla y se anulará la expulsión.' : ''))) return;
 
       partidoActual.eventos = partidoActual.eventos.filter(e => e.id !== id);
       let campos = [];
+      let corregida = null;
+      if (segunda) {
+        corregida = { ...segunda, subtipo: 'Amarilla', texto: String(segunda.texto).replace(/^<b>.*?<\/b>/, '<b>Tarjeta Amarilla:</b>') };
+        delete corregida.segundaAmarilla;
+        partidoActual.eventos = partidoActual.eventos.map(e => e.id === corregida.id ? corregida : e);
+      }
 
       // Deshacer la expulsión si se borra la tarjeta roja
-      if (ev.tipo === 'TARJETA' && subtipoTarjeta(ev) === 'Roja' && ev.jugadorId) {
-        const sigueRoja = partidoActual.eventos.some(e => e.tipo === 'TARJETA' && subtipoTarjeta(e) === 'Roja' && e.jugadorId === ev.jugadorId);
-        if (!sigueRoja && partidoActual.expulsados.includes(ev.jugadorId)) {
+      const roja = segunda || ((ev.tipo === 'TARJETA' && subtipoTarjeta(ev) === 'Roja' && ev.jugadorId) ? ev : null);
+      if (roja) {
+        const jugId = roja.jugadorId;
+        const sigueRoja = partidoActual.eventos.some(e => e.tipo === 'TARJETA' && subtipoTarjeta(e) === 'Roja' && e.jugadorId === jugId);
+        if (!sigueRoja && partidoActual.expulsados.includes(jugId)) {
           consolidarMinutos();
-          partidoActual.expulsados = partidoActual.expulsados.filter(x => x !== ev.jugadorId);
-          if (ev.estabaEnCampo !== false && !partidoActual.enCampo.includes(ev.jugadorId)) {
-            partidoActual.enCampo.push(ev.jugadorId);
-            ajustarSegundosJugador(ev.jugadorId, segundosDesdeEvento(ev));
+          partidoActual.expulsados = partidoActual.expulsados.filter(x => x !== jugId);
+          if (roja.estabaEnCampo !== false && !partidoActual.enCampo.includes(jugId)) {
+            partidoActual.enCampo.push(jugId);
+            ajustarSegundosJugador(jugId, segundosDesdeEvento(roja));
           }
           campos = campos.concat(['enCampo', 'expulsados'], CAMPOS_MINUTOS);
         }
@@ -1871,7 +1897,7 @@
 
       recalcularMarcador(partidoActual);
       guardarCampos(['golesFavor', 'golesRival'].concat(campos));
-      quitarEventoRemoto(id);
+      quitarEventoRemoto(id, corregida);
       renderizarPartidoActual();
     }
 
@@ -2124,7 +2150,7 @@
       if(!jug) return;
 
       let todosLosPartidos = [];
-      if(partidoActual.convocados.length > 0 || partidoActual.rival) {
+      if (partidoIniciado()) { // antes de empezar no cuenta como convocatoria
         todosLosPartidos.push({...partidoActual, esDirecto: true});
       }
       todosLosPartidos = todosLosPartidos.concat(historialPartidos);
@@ -2352,14 +2378,20 @@
       });
     }
 
+    function errorBorrarVotacion(err) {
+      console.error('Error al borrar la votación:', err);
+      alert('No se ha podido borrar la votación del partido. Bórrala desde el Vestuario.');
+    }
+
     function eliminarPartidoHistorial(idPartido) {
       if (soloLectura) return;
       const partido = historialPartidos.find(p => p.id === idPartido);
       if (!partido) return;
-      if(!confirm(`¿Seguro que quieres borrar este partido?\n\n${tituloResultado(partido)} (${partido.fecha})\n\nSe perderán sus minutos, goles y tarjetas. No se puede deshacer.`)) return;
+      if(!confirm(`¿Seguro que quieres borrar este partido?\n\n${tituloResultado(partido)} (${partido.fecha})\n\nSe perderán sus minutos, goles y tarjetas, y su votación del Vestuario con los puntos. No se puede deshacer.`)) return;
       historialPartidos = historialPartidos.filter(p => p.id !== idPartido);
       try { localStorage.setItem('futbol_historial', JSON.stringify(historialPartidos)); } catch (e) {}
       db.ref('historialPartidos').transaction(cur => aArray(cur).filter(p => p && p.id !== idPartido)).catch(errorEscritura);
+      borrarVotacionDePartido(db, idPartido).catch(errorBorrarVotacion);
       renderizarHistorial();
       renderizarMinutos();
       renderizarMetricasEquipoGlobal();
@@ -2367,15 +2399,17 @@
 
     function vaciarTodoElHistorial() {
       if (soloLectura) return;
-      const respuesta = prompt(`⚠️ Vas a borrar TODOS los partidos del historial (${historialPartidos.length}) y sus estadísticas. No se puede deshacer.\n\nEscribe BORRAR para confirmar:`);
+      const respuesta = prompt(`⚠️ Vas a borrar TODOS los partidos del historial (${historialPartidos.length}) con sus estadísticas y votaciones. No se puede deshacer.\n\nEscribe BORRAR para confirmar:`);
       if (respuesta === null) return;
       if (respuesta.trim().toUpperCase() !== 'BORRAR') {
         alert('No se ha borrado nada: había que escribir BORRAR.');
         return;
       }
+      const ids = historialPartidos.map(p => p.id);
       historialPartidos = [];
       localStorage.setItem('futbol_historial', JSON.stringify(historialPartidos));
-      db.ref('historialPartidos').set(historialPartidos);
+      db.ref('historialPartidos').set(historialPartidos).catch(errorEscritura);
+      (async () => { for (const id of ids) await borrarVotacionDePartido(db, id); })().catch(errorBorrarVotacion);
       renderizarHistorial();
       renderizarMinutos();
       renderizarMetricasEquipoGlobal();

@@ -147,19 +147,6 @@ async function cerrar(mid, partido, pl, miembros){
   await db.ref("vestuario").update(cambios);
 }
 
-// Borra una votación cerrada y descuenta los puntos que dio
-async function borrarVotacion(mid){
-  const cambios = {["partidos/" + mid]: null, ["votos/" + mid]: null, ["onces/" + mid]: null};
-  for (const [u, s] of Object.entries(await leer("vestuario/puntos") || {})) {
-    if (!s.porPartido?.[mid]) continue;
-    const {[mid]: _, ...porPartido} = s.porPartido;
-    const quedan = Object.values(porPartido), total = quedan.reduce((a, x) => a + x.total, 0);
-    cambios["puntos/" + u] = quedan.length ? {nombre: s.nombre, porPartido, total} : null;
-    cambios["ranking/" + u] = quedan.length ? {nombre: s.nombre, total} : null;
-  }
-  await db.ref("vestuario").update(cambios);
-}
-
 async function pintar(){
   $("#app").innerHTML = ""; msg("");
   if (!uid) return entrar();
@@ -205,7 +192,7 @@ async function pintar(){
       (mister ? '<button class="sec borrar">🗑 Borrar esta votación</button>' : ""));
     on(d, ".borrar", async () => {
       if (!confirm(`¿Borrar la votación de ${p.titulo || p.rival}? Se quitan sus destacados, votos y puntos. El partido sigue en el historial.`)) return;
-      await borrarVotacion(mid); await pintar();
+      await borrarVotacion(db, mid); await pintar();
     });
     on(d, ".copiar", () => copiar(`🏆 *DESTACADOS*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\n` +
       hay.map(c => `${CATS[c][0]}: *${p.destacados[c]}*`).join("\n") + "\n\n¡Enhorabuena, equipo! 👏"));
