@@ -201,6 +201,14 @@
 
       <!-- SECCIÓN ESTADÍSTICAS Y JUGADOR -->
       <section id="sec-fichaJugador" class="hidden space-y-4">
+        <div>
+          <label for="selFiltroStats" class="text-xs text-slate-400 block mb-1.5">Partidos que cuentan:</label>
+          <select id="selFiltroStats" onchange="cambiarFiltroStats()" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-emerald-500 transition">
+            <option value="temporada">Temporada (sin amistosos)</option>
+            <option value="amistosos">Solo amistosos</option>
+            <option value="todos">Todos</option>
+          </select>
+        </div>
         <div id="contenedorResumenEquipo" class="bg-slate-900 p-4 rounded-2xl border border-slate-800 shadow-lg space-y-3">
           <div class="flex justify-between items-center">
             <h2 class="text-xs font-extrabold text-emerald-400 uppercase tracking-wider">🏆 Métricas del Equipo (Global Top 3)</h2>
@@ -286,6 +294,10 @@
             <option value="Visitante">Visitante ✈️</option>
           </select>
         </div>
+        <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300 cursor-pointer">
+          <input type="checkbox" id="cfgAmistoso" class="rounded accent-emerald-500">
+          <span>Amistoso o torneo (no cuenta para la temporada)</span>
+        </label>
       </div>
       <div class="flex justify-between text-xs font-bold mb-2 text-slate-300">
         <span>Selecciona Convocados y Titulares:</span>
@@ -529,6 +541,7 @@
           rival: p.rival || 'Rival',
           fecha: p.fecha,
           condicion: p.condicion,
+          amistoso: esAmistoso(p),
           golesFavor: num(p.golesFavor),
           golesRival: num(p.golesRival),
           marcador: esLoc ? `${num(p.golesFavor)} - ${num(p.golesRival)}` : `${num(p.golesRival)} - ${num(p.golesFavor)}`,
@@ -584,8 +597,9 @@
         equipo: NOMBRE_MI_EQUIPO,
         porteros: { dorsales: DORSALES_PORTERO },
         plantilla: plantilla.map(j => ({ id: j.id, dorsal: j.dorsal, nombre: j.nombre, portero: esPorteroId(j.id), activo: j.activo !== false })),
-        totalPartidos: partidos.length,
-        partidos: partidos
+        totalPartidos: partidos.filter(x => !x.partido.amistoso).length,
+        partidos: partidos.filter(x => !x.partido.amistoso),
+        amistosos: partidos.filter(x => x.partido.amistoso)
       };
       const hoy = new Date().toISOString().slice(0, 10);
       const blob = new Blob([JSON.stringify(datos, null, 2)], { type: 'application/json' });
@@ -772,6 +786,7 @@
         rival: '',
         fecha: fechaLocalISO(),
         condicion: 'Local',
+        amistoso: false,
         golesFavor: 0,
         golesRival: 0,
         segundos: 0,
@@ -1182,6 +1197,7 @@
       document.getElementById('cfgRival').value = partidoActual.rival;
       document.getElementById('cfgFecha').value = partidoActual.fecha;
       document.getElementById('cfgCondicion').value = partidoActual.condicion;
+      document.getElementById('cfgAmistoso').checked = esAmistoso(partidoActual);
 
       borradorConv = (partidoActual.convocados && partidoActual.convocados.length > 0)
         ? [...partidoActual.convocados]
@@ -1266,9 +1282,10 @@
       partidoActual.rival = document.getElementById('cfgRival').value.trim() || 'Rival';
       partidoActual.fecha = document.getElementById('cfgFecha').value;
       partidoActual.condicion = document.getElementById('cfgCondicion').value;
+      partidoActual.amistoso = document.getElementById('cfgAmistoso').checked;
       partidoActual.convocados = [...borradorConv];
 
-      const campos = ['rival', 'fecha', 'condicion', 'convocados'];
+      const campos = ['rival', 'fecha', 'condicion', 'amistoso', 'convocados'];
 
       if (!bloqueada) {
         // Los titulares juegan desde el segundo 0, también si se marcan con el reloj ya en marcha
@@ -1604,7 +1621,7 @@
       let rivalNombre = partidoActual.rival || 'Rival';
       let cabeceraOrdenada = esLocal ? `${NOMBRE_MI_EQUIPO} vs ${rivalNombre}` : `${rivalNombre} vs ${NOMBRE_MI_EQUIPO}`;
 
-      document.getElementById('matchHeaderInfo').innerText = partidoActual.rival ? cabeceraOrdenada : 'Sin rival configurado';
+      document.getElementById('matchHeaderInfo').innerText = partidoActual.rival ? cabeceraOrdenada + (esAmistoso(partidoActual) ? ' · Amistoso' : '') : 'Sin rival configurado';
 
       if (esLocal) {
         document.getElementById('marcadorIzquierdaNombre').innerText = NOMBRE_MI_EQUIPO;
@@ -1993,7 +2010,7 @@
         card.className = 'bg-slate-900 p-4 rounded-2xl border border-slate-800 space-y-2 relative shadow-lg';
         card.innerHTML = `
           <div class="flex justify-between items-center border-b border-slate-800 pb-2 pr-14">
-            <span class="font-bold text-white text-xs">${parteIzquierda} vs ${parteDerecha} (${esc(p.condicion)})</span>
+            <span class="font-bold text-white text-xs">${parteIzquierda} vs ${parteDerecha} (${esc(p.condicion)}) ${esAmistoso(p) ? ETIQUETA_AMISTOSO : ''}</span>
             <span class="text-emerald-400 font-semibold text-xs">${esc(p.fecha)}</span>
           </div>
           <div class="absolute top-3 right-3 flex items-center gap-1">
@@ -2008,14 +2025,25 @@
 
     function filtrarMinutos() { renderizarMinutos(); }
 
+    const ETIQUETA_AMISTOSO = '<span class="text-[9px] bg-sky-950 text-sky-300 px-1.5 py-0.5 rounded-full font-extrabold border border-sky-800/50">AMISTOSO</span>';
+
+    // Partidos que entran en las estadísticas según el selector de Stats (por defecto, sin amistosos)
+    function partidosParaStats() {
+      const filtro = document.getElementById('selFiltroStats').value;
+      const todos = partidoIniciado() ? [partidoActual, ...historialPartidos] : [...historialPartidos];
+      return filtro === 'todos' ? todos : todos.filter(p => esAmistoso(p) === (filtro === 'amistosos'));
+    }
+
+    function cambiarFiltroStats() {
+      renderizarMetricasEquipoGlobal();
+      mostrarEstadisticasJugador();
+    }
+
     function renderizarMetricasEquipoGlobal() {
       let cont = document.getElementById('metricasEquipoBody');
       if (!cont) return;
 
-      let todosLosPartidos = [...historialPartidos];
-      if (partidoActual.convocados && partidoActual.convocados.length > 0) {
-        todosLosPartidos.push(partidoActual);
-      }
+      const todosLosPartidos = partidosParaStats();
 
       let statsGoles = {}, statsAsist = {}, statsMins = {}, statsTarjetas = {};
       plantilla.forEach(j => { 
@@ -2149,11 +2177,7 @@
       let jug = plantilla.find(j => j.id === jugId);
       if(!jug) return;
 
-      let todosLosPartidos = [];
-      if (partidoIniciado()) { // antes de empezar no cuenta como convocatoria
-        todosLosPartidos.push({...partidoActual, esDirecto: true});
-      }
-      todosLosPartidos = todosLosPartidos.concat(historialPartidos);
+      const todosLosPartidos = partidosParaStats();
 
       let convocatorias = 0, titularidades = 0, minutosTotales = 0, goles = 0, asistencias = 0, amarillas = 0, rojas = 0;
       let desglosePartidosHTML = '';
@@ -2189,7 +2213,8 @@
             <div>
               <div class="font-bold text-white flex items-center gap-2">
                 ${parteIzquierda} vs ${parteDerecha}
-                ${p.esDirecto ? '<span class="text-[9px] bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded-full font-extrabold border border-emerald-800/50">EN DIRECTO</span>' : ''}
+                ${esAmistoso(p) ? ETIQUETA_AMISTOSO : ''}
+                ${p === partidoActual ? '<span class="text-[9px] bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded-full font-extrabold border border-emerald-800/50">EN DIRECTO</span>' : ''}
               </div>
               <div class="text-[11px] text-slate-400 mt-0.5">${esc(p.fecha)} • ${esTit ? 'Titular' : 'Banquillo'}</div>
             </div>
@@ -2363,7 +2388,7 @@
 
         div.innerHTML = `
           <div class="flex justify-between items-center border-b border-slate-800 pb-2 pr-24">
-            <span class="font-extrabold text-white">${parteIzquierda} vs ${parteDerecha} (${esc(p.condicion)})</span>
+            <span class="font-extrabold text-white">${parteIzquierda} vs ${parteDerecha} (${esc(p.condicion)}) ${esAmistoso(p) ? ETIQUETA_AMISTOSO : ''}</span>
             <span class="text-emerald-400 font-bold">${esc(p.fecha)}</span>
           </div>
           <div class="absolute top-3 right-3 flex items-center gap-1">
@@ -2373,9 +2398,30 @@
           </div>
           <div class="flex justify-between items-center text-xs font-bold text-white bg-slate-950 p-2.5 rounded-xl border border-slate-800/80"><span>Resultado Final:</span><span class="text-emerald-400 font-mono text-sm">${marcadorOrdenado}</span></div>
           <div class="pt-1"><span class="text-slate-400 font-bold block mb-1 uppercase text-[10px]">Eventos:</span><ul class="space-y-1 pl-1 max-h-36 overflow-y-auto">${listaEventos}</ul></div>
+          ${soloLectura ? '' : `<button onclick="cambiarAmistoso(${Number(p.id)})" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 py-2 rounded-xl text-[11px] font-bold">${esAmistoso(p) ? '🏆 Contar en la temporada' : '🤝 Marcar como amistoso'}</button>`}
         `;
         cont.appendChild(div);
       });
+    }
+
+    function cambiarAmistoso(idPartido) {
+      if (soloLectura) return;
+      const partido = historialPartidos.find(p => p.id === idPartido);
+      if (!partido) return;
+      const amistoso = !esAmistoso(partido);
+      if (!confirm(`${tituloResultado(partido)} (${partido.fecha})\n\n` + (amistoso
+        ? '¿Marcar como amistoso? Dejará de contar en las estadísticas de la temporada y en los puntos del Vestuario.'
+        : '¿Contar este partido en la temporada y en los puntos del Vestuario?'))) return;
+      partido.amistoso = amistoso;
+      try { localStorage.setItem('futbol_historial', JSON.stringify(historialPartidos)); } catch (e) {}
+      db.ref('historialPartidos').transaction(cur => aArray(cur).map(p => (p && p.id === idPartido) ? { ...p, amistoso } : p)).catch(errorEscritura);
+      marcarVotacionAmistosa(db, idPartido, amistoso).catch(err => {
+        console.error('Error al actualizar la votación:', err);
+        alert('El partido se ha cambiado, pero no los puntos de su votación en el Vestuario. Inténtalo de nuevo con conexión.');
+      });
+      renderizarHistorial();
+      renderizarMinutos();
+      renderizarMetricasEquipoGlobal();
     }
 
     function errorBorrarVotacion(err) {
@@ -2492,10 +2538,7 @@
     }
 
     function copiarMetricasEquipoWhatsApp() {
-      let todosLosPartidos = [...historialPartidos];
-      if (partidoActual.convocados && partidoActual.convocados.length > 0) {
-        todosLosPartidos.push(partidoActual);
-      }
+      const todosLosPartidos = partidosParaStats();
 
       let statsGoles = {}, statsAsist = {}, statsMins = {}, statsTarjetas = {};
       plantilla.forEach(j => { 
@@ -2534,7 +2577,7 @@
       let topMins = Object.keys(statsMins).sort((a, b) => statsMins[b] - statsMins[a]).slice(0, 3);
       let topTarjetas = Object.keys(statsTarjetas).sort((a, b) => statsTarjetas[b].total - statsTarjetas[a].total).slice(0, 3);
 
-      let txt = `🏆 *MÉTRICAS DEL EQUIPO (TOP 3)* - ${NOMBRE_MI_EQUIPO}\n\n`;
+      let txt = `🏆 *MÉTRICAS DEL EQUIPO (TOP 3)* - ${NOMBRE_MI_EQUIPO}\n${{ temporada: '', amistosos: '🤝 Solo amistosos\n', todos: 'Temporada y amistosos\n' }[document.getElementById('selFiltroStats').value]}\n`;
 
       txt += `⚽ *TOP GOLEADORES*\n`;
       topGoles.forEach((id, idx) => {

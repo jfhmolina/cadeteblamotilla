@@ -74,6 +74,7 @@ const ERRORES = {
 const textoError = e => ERRORES[e.code] || (/permission.?denied/i.test(String(e.code || e.message))
   ? "No tienes permiso o el plazo ha terminado. Recarga la página." : "No se pudo completar: " + (e.message || e));
 const cuando = ts => new Date(ts).toLocaleString("es-ES", {weekday: "long", hour: "2-digit", minute: "2-digit"});
+const nombrePartido = p => (p.titulo || p.rival) + (esAmistoso(p) ? " · Amistoso" : "");
 const vencida = p => p.estado === "votacion" && Date.now() >= (p.cierra || 0);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -131,9 +132,9 @@ async function cerrar(mid, partido, pl, miembros){
   const cambios = {};
   for (const [u, r] of Object.entries(porUsuario)) {
     const s = await leer("vestuario/puntos/" + u) || {};
-    const porPartido = {...(s.porPartido || {}), [mid]: r};
+    const porPartido = {...(s.porPartido || {}), [mid]: esAmistoso(partido) ? {...r, amistoso: true} : r};
     cambios["puntos/" + u] = {nombre: pl[miembros[u].jugadorId]?.nombre || miembros[u].nombre,
-      porPartido, total: Object.values(porPartido).reduce((a, x) => a + x.total, 0)};
+      porPartido, total: sumaPuntos(porPartido)};
     // El ranking va aparte para que los jugadores no puedan ver los votos recibidos
     cambios["ranking/" + u] = {nombre: cambios["puntos/" + u].nombre, total: cambios["puntos/" + u].total};
   }
@@ -185,16 +186,16 @@ async function pintar(){
   await marcador(equipo, mister);
   partidos.filter(x => x[1].estado === "cerrado").slice(0, mister ? 15 : 3).forEach(([mid, p]) => {
     const hay = Object.keys(CATS).filter(c => p.destacados?.[c] && p.destacados[c] !== "—");
-    const d = card(`Destacados · ${p.titulo || p.rival} (${diaMes(p.fecha)})`, (hay.length
+    const d = card(`Destacados · ${nombrePartido(p)} (${diaMes(p.fecha)})`, (hay.length
       ? hay.map(c => `<div class="row"><span>${CATS[c][0]}</span><b>${esc(p.destacados[c])}</b></div>`).join("") +
         (mister ? '<button class="sec copiar">📲 Copiar para WhatsApp</button>' : "")
       : "<small>No hubo votos suficientes en este partido.</small>") +
       (mister ? '<button class="sec borrar">🗑 Borrar esta votación</button>' : ""));
     on(d, ".borrar", async () => {
-      if (!confirm(`¿Borrar la votación de ${p.titulo || p.rival}? Se quitan sus destacados, votos y puntos. El partido sigue en el historial.`)) return;
+      if (!confirm(`¿Borrar la votación de ${nombrePartido(p)}? Se quitan sus destacados, votos y puntos. El partido sigue en el historial.`)) return;
       await borrarVotacion(db, mid); await pintar();
     });
-    on(d, ".copiar", () => copiar(`🏆 *DESTACADOS*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\n` +
+    on(d, ".copiar", () => copiar(`🏆 *DESTACADOS*\n⚽ ${nombrePartido(p)} (${diaMes(p.fecha)})\n\n` +
       hay.map(c => `${CATS[c][0]}: *${p.destacados[c]}*`).join("\n") + "\n\n¡Enhorabuena, equipo! 👏"));
   });
   pie(mister);
@@ -222,7 +223,7 @@ async function panelMister(pl, equipo, miembros, partidos){
     pendientes.map(([u, m]) => `<div class="row" data-u="${esc(u)}"><span>${esc(m.nombre)}</span>
       <select>${opciones(Object.keys(pl))(pl)}</select><button class="ok">✓</button><button class="no sec">✕</button></div>`).join("") +
     (sinVotar.length ? `<label for="elegido">Partido para votar</label><select id="elegido">${sinVotar.map(h =>
-      `<option value="${esc(h.id)}">${esc(diaMes(h.fecha))} · ${esc(tituloResultado(h))}</option>`).join("")}</select>
+      `<option value="${esc(h.id)}">${esc(diaMes(h.fecha))} · ${esc(tituloResultado(h))}${esAmistoso(h) ? " · Amistoso" : ""}</option>`).join("")}</select>
       <button id="abrir">Abrir votación ${HORAS_VOTACION} horas</button>`
       : `<p><small>No hay partidos pendientes de votar. Al finalizar un partido en Ayudante Míster, su votación se abre sola.</small></p>`) +
     (hay ? `<button id="nuevo">Abrir onces: ${esc(actual.rival)} (${esc(diaMes(actual.fecha))})</button>`
@@ -262,7 +263,7 @@ async function panelMister(pl, equipo, miembros, partidos){
 }
 
 async function partidoMister(mid, p, pl, miembros){
-  const titulo = `${p.titulo || p.rival} · ${diaMes(p.fecha)}`;
+  const titulo = `${nombrePartido(p)} · ${diaMes(p.fecha)}`;
   if (p.estado === "previo") {
     const d = card(titulo, `<small>Los jugadores eligen su once. La votación se abre sola al finalizar el partido en Ayudante Míster.</small>
       <button class="sec borrar">Borrar partido</button>`);
@@ -280,7 +281,7 @@ async function partidoMister(mid, p, pl, miembros){
       (faltan.length ? `<p><small>Faltan: ${nombres(faltan)}</small></p>` : "") +
       (sinCuenta.length ? `<p><small>Sin cuenta aprobada: ${nombres(sinCuenta)}</small></p>` : "") +
       `<button class="avisar">📲 Copiar aviso para WhatsApp</button><button class="cerrar sec">Cerrar ya y publicar</button><button class="cancelar sec">Cancelar votación</button>`);
-    on(d, ".avisar", () => copiar(`🗳 *VOTACIÓN DEL VESTUARIO*\n⚽ ${p.titulo || p.rival} (${diaMes(p.fecha)})\n\nSi has jugado, vota al MVP y a los destacados. Tienes hasta el ${cuando(p.cierra)}.\n${location.href.split(/[?#]/)[0]}`));
+    on(d, ".avisar", () => copiar(`🗳 *VOTACIÓN DEL VESTUARIO*\n⚽ ${nombrePartido(p)} (${diaMes(p.fecha)})\n\nSi has jugado, vota al MVP y a los destacados. Tienes hasta el ${cuando(p.cierra)}.\n${location.href.split(/[?#]/)[0]}`));
     on(d, ".cancelar", async () => {
       if (!confirm("¿Cancelar la votación? Se borrarán los votos de este partido.")) return;
       await db.ref("vestuario").update({["partidos/" + mid]: null, ["votos/" + mid]: null, ["onces/" + mid]: null}); await pintar();
@@ -294,7 +295,7 @@ async function partidoMister(mid, p, pl, miembros){
 }
 
 async function partidoJugador(mid, p, pl, yo){
-  const titulo = `${p.titulo || p.rival} · ${diaMes(p.fecha)}`;
+  const titulo = `${nombrePartido(p)} · ${diaMes(p.fecha)}`;
   const otros = Object.keys(pl).filter(i => i !== yo.jugadorId);
   if (p.estado === "previo") {
     const mio = await leer(`vestuario/onces/${mid}/${uid}`) || {};
