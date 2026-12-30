@@ -475,7 +475,7 @@
       }
 
       let evento = {
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'OCASION',
         subtipo: tipo,
         minuto: min,
@@ -1171,6 +1171,11 @@
         .catch(errorEscritura);
     }
 
+    // Con parte al azar: dos móviles pueden apuntar un suceso en el mismo milisegundo
+    function nuevoIdEvento() {
+      return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    }
+
     function anadirEvento(ev, camposExtra) {
       partidoActual.eventos.unshift(ev);
       recalcularMarcador(partidoActual);
@@ -1341,7 +1346,7 @@
       if (tipoGol === 'Corner') detalleTipo = ' (De córner)';
 
       let evento = {
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'GOL',
         minuto: min,
         periodo: partidoActual.periodo,
@@ -1361,7 +1366,7 @@
       let min = minutoActual();
 
       let evento = {
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'GOL_RIVAL',
         minuto: min,
         periodo: partidoActual.periodo,
@@ -1414,7 +1419,7 @@
       partidoActual.enCampo.push(entraId);
 
       let evento = {
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'CAMBIO',
         minuto: min,
         periodo: partidoActual.periodo,
@@ -1442,7 +1447,7 @@
       partidoActual.enCampo.push(entraId);
       cerrarModal('modalSustitucion');
       anadirEvento({
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'CAMBIO',
         minuto: min,
         periodo: partidoActual.periodo,
@@ -1486,7 +1491,7 @@
       if (tipo === 'Amarilla' && amarillasPrevias >= 1) {
         expulsion = true;
         evento = {
-          id: Date.now(),
+          id: nuevoIdEvento(),
           tipo: 'TARJETA',
           subtipo: 'Roja',
           segundaAmarilla: true,
@@ -1503,7 +1508,7 @@
           aviso = `⚠️ ¡ATENCIÓN! #${jug ? jug.dorsal : ''} ${jug ? jug.nombre || '' : ''} ha visto tarjeta roja directa y debe abandonar el campo.`;
         }
         evento = {
-          id: Date.now(),
+          id: nuevoIdEvento(),
           tipo: 'TARJETA',
           subtipo: tipo,
           estabaEnCampo: estabaEnCampo,
@@ -1547,7 +1552,7 @@
         return;
       }
       const evento = {
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'TARJETA_RIVAL',
         subtipo: tipo,
         minuto: minutoActual(),
@@ -1584,7 +1589,7 @@
       let cabeceraJugador = jug ? `[#${jug.dorsal} ${jug.nombre}] ` : '';
 
       let evento = {
-        id: Date.now(),
+        id: nuevoIdEvento(),
         tipo: 'NOTA',
         minuto: min,
         periodo: partidoActual.periodo,
